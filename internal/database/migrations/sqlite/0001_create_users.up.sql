@@ -1,8 +1,8 @@
--- Initial schema: users and sessions.
+-- Initial schema: users and sessions (SQLite).
 --
--- Timestamps are stored as TEXT in RFC 3339 / UTC (SQLite's closest
--- portable equivalent to timestamptz) so the same migration runs on
--- PostgreSQL with only the type changed (TIMESTAMPTZ).
+-- The PostgreSQL counterpart lives in migrations/postgres/ with the same
+-- version and the same tables; only the dialect-specific types differ.
+-- Timestamps are stored as DATETIME (UTC, written by GORM's NowFunc).
 
 CREATE TABLE users (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,

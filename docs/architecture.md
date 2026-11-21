@@ -14,7 +14,8 @@ internal/
   logging/                slog setup, request-scoped loggers
   database/
     database.go           GORM connection + migration runner
-    migrations/*.sql      versioned SQL files, embedded in the binary
+    migrations/sqlite/    versioned SQL, embedded in the binary
+    migrations/postgres/  same versions, Postgres DDL
   models/                 GORM entities (User, Session)
   services/               business logic + domain errors
   httpapi/                chi router, middleware, JSON handlers, DTOs
@@ -31,7 +32,7 @@ other modules. Everything that is "your app" lives in it.
 ## Request flow
 
 ```
-browser → middleware chain → handler → service → GORM → SQLite
+browser → middleware chain → handler → service → GORM → SQLite | PostgreSQL
                 (chi)      (httpapi)  (services)
 ```
 
@@ -70,27 +71,46 @@ Coming from Laravel, read it as:
 
 ## Key decisions
 
-### Database: SQLite by default, PostgreSQL-ready
+### Database: SQLite by default, PostgreSQL supported
 
 SQLite (via the pure-Go `glebarez/sqlite` driver — no CGO, so the
 binary cross-compiles and the Docker image is `scratch`) is enough for
 a very large class of apps. WAL mode + busy_timeout + a small write
 pool handle typical web concurrency.
 
-The schema is written in portable-ish SQL. Switching to PostgreSQL is
-a driver swap plus type tweaks (`INTEGER PRIMARY KEY AUTOINCREMENT` →
-`BIGSERIAL PRIMARY KEY`, `DATETIME` → `TIMESTAMPTZ`) — see
-[deployment.md](deployment.md#switching-to-postgresql). Services only
-use GORM APIs, never SQLite-specific SQL, so the portability boundary
-is the migration files.
+PostgreSQL is a first-class second dialect, not a porting exercise:
+set `DB_DRIVER=postgres` and `DATABASE_URL`, and the same binary opens
+pgx, applies the Postgres migrations, and runs everything else
+unchanged. See
+[deployment.md](deployment.md#postgresql).
+
+**The portability boundary is the migration files.** Services only use
+GORM APIs and dialect-neutral SQL (`LOWER(email) LIKE ?`, plain
+`WHERE`/`ORDER BY`), so nothing above the database layer knows which
+dialect is in use. What *does* differ is DDL, so migrations are kept in
+two directories — `internal/database/migrations/sqlite/` and
+`.../postgres/` — with the same version numbers. `Migrate()` picks the
+set from the open connection's dialect (`db.Dialector.Name()`). Two
+short files you can read in a minute beat one file of conditionals;
+add a new migration to both directories or neither.
+
+Two behaviours are deliberately aligned across dialects:
+
+- **Timestamps are UTC.** GORM's `NowFunc` writes UTC, and the Postgres
+  connection registers a `timestamptz` codec that scans in UTC, so API
+  responses carry the same instant and the same `Z` offset on both.
+- **Email uniqueness is case-insensitive.** SQLite gets it from
+  `COLLATE NOCASE`; Postgres from a unique index on `LOWER(email)` — no
+  `citext` extension required. The service layer also lowercases emails,
+  so this is the database-level backstop rather than the only guard.
 
 Why plain-SQL migrations instead of GORM AutoMigrate: AutoMigrate is
 convenient but lossy — it never drops columns, changes types only
 loosely, and its output is invisible. A starter meant to live for
 years needs reviewable, versioned schema changes. The runner is ~80
-lines: read `migrations/*.up.sql` in order, apply inside a transaction,
-record the version in `schema_migrations`. Down files are kept as
-documentation for manual rollback.
+lines: read the dialect's `*.up.sql` files in order, apply each inside a
+transaction with its `schema_migrations` row, record the version. Down
+files are kept as documentation for manual rollback.
 
 ### Auth: DB-backed sessions, not JWT
 
@@ -216,11 +236,14 @@ Say you add `projects`. The path, end to end:
 The user feature in this repo is the reference implementation of every
 one of those steps.
 
-## Constraints of this build
+## Dependency notes
 
-This starter was built in an offline environment; dependency versions
-are pinned to a local Go module cache. `go.sum` is authoritative —
-when you have network access, `go get -u ./... && go mod tidy` will
-modernize them, and `npm update` the frontend. The postgres GORM
-driver is intentionally not a dependency (see deployment.md for the
-swap).
+`go.mod` pins exact versions and `go.sum` is authoritative. Both GORM
+drivers (`glebarez/sqlite` and `gorm.io/driver/postgres`) are compiled
+in, so switching dialects needs no build changes. When you have network
+access, `go get -u ./... && go mod tidy` will modernize them, and
+`npm update` the frontend.
+
+Adding a dependency to this build: run `go get <module>` (the module
+cache under `~/go/pkg/mod` is the source of truth offline), then
+`go mod tidy`. Do not hand-edit `go.sum`.

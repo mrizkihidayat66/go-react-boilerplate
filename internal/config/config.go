@@ -32,9 +32,11 @@ type Config struct {
 	// it when deploying behind a reverse proxy.
 	BaseURL string // BASE_URL
 
-	// Database: "sqlite" (default) or "postgres".
+	// Database: "sqlite" (default) or "postgres". Both drivers are built
+	// into the binary; switching is configuration only.
 	DBDriver string // DB_DRIVER
-	// SQLite file path (DB_PATH) or Postgres DSN (DATABASE_URL).
+	// SQLite file path (DB_PATH) or Postgres DSN (DATABASE_URL, required
+	// when DB_DRIVER=postgres).
 	DBPath      string
 	DatabaseURL string
 	DBMaxOpen   int  // DB_MAX_OPEN — SQLite wants few writers
@@ -103,10 +105,10 @@ func (c *Config) Addr() string {
 	return fmt.Sprintf("%s:%d", c.Host, c.Port)
 }
 
-// DSN returns the data-source name for the configured database driver.
-// For SQLite it applies pragmas suited to a web application: WAL for
-// concurrent readers with a single writer, foreign keys enforced, and a
-// busy timeout so concurrent writers wait instead of erroring.
+// DSN returns the data-source name for the configured database driver:
+// DB_PATH for SQLite (a file path), DATABASE_URL for Postgres (a libpq
+// connection URL or keyword string). The database package adds the SQLite
+// pragmas (WAL, foreign keys, busy timeout) when it opens the connection.
 func (c *Config) DSN() string {
 	if c.DBDriver == "postgres" {
 		return c.DatabaseURL

@@ -25,6 +25,23 @@ npm run test           # or: go test ./internal/...
   exactly as production serves them.
 - **Config/database tests** cover env validation and migration
   idempotency.
+- **The PostgreSQL integration test**
+  (`internal/database/postgres_test.go`) runs the real Postgres
+  migrations and the users/sessions services against a real server:
+  migrate twice (idempotency), create a user, read it back, reject a
+  differently-cased duplicate email, log in, resolve the session, log
+  out. It is skipped unless `POSTGRES_TEST_DSN` is set, so the default
+  `go test ./internal/...` needs no server and works offline:
+
+  ```bash
+  docker run -d --name grb-pg-test -p 5434:5432 \
+    -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:17
+  POSTGRES_TEST_DSN='postgres://test:test@127.0.0.1:5434/test?sslmode=disable' \
+    go test ./internal/database -run TestPostgresIntegration -v
+  ```
+
+  It creates and drops its own schema, so it can point at a shared
+  database without touching other tables.
 
 Conventions: each test builds its own database (hermetic — no shared
 state, run in any order); `t.Helper()` wrappers keep failures

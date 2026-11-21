@@ -4,11 +4,11 @@ package database
 import (
 	"context"
 	"embed"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -16,11 +16,22 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/stdlib"
+	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
-//go:embed migrations/*.sql
+// Migrations are kept per dialect. The DDL genuinely differs between the
+// two (identity columns, timestamp and boolean types, how a case-
+// insensitive unique email is expressed), so two small, readable sets beat
+// one file full of conditionals. Both directories use the same version
+// numbers, and a database records which set it applied in
+// schema_migrations — so a SQLite database never picks up Postgres DDL.
+//
+//go:embed migrations/sqlite/*.sql migrations/postgres/*.sql
 var migrationFS embed.FS
 
 // Open connects to the database described by driver and dsn, applies
@@ -28,7 +39,9 @@ var migrationFS embed.FS
 //
 // For SQLite the DSN is a file path; pragmas (WAL, foreign_keys,
 // busy_timeout) are appended as query parameters, which the glebarez
-// driver passes through to the underlying engine.
+// driver passes through to the underlying engine. For PostgreSQL the DSN
+// is a libpq connection URL or keyword string; the server owns its
+// storage, so nothing is created on disk and no pragmas apply.
 func Open(driver, dsn string, maxOpen, maxIdle int) (*gorm.DB, error) {
 	var dialector gorm.Dialector
 	switch driver {
@@ -42,9 +55,10 @@ func Open(driver, dsn string, maxOpen, maxIdle int) (*gorm.DB, error) {
 		dsn = withSQLitePragmas(dsn)
 		dialector = sqlite.Open(dsn)
 	case "postgres":
-		// Portability path: swap the dialector and the DSN. See
-		// docs/deployment.md ("Switching to PostgreSQL").
-		return nil, errors.New("database: postgres driver not compiled in this offline build; see docs/deployment.md")
+		if dsn == "" {
+			return nil, fmt.Errorf("database: postgres requires a DSN (set DATABASE_URL)")
+		}
+		dialector = postgresDialector(dsn)
 	default:
 		return nil, fmt.Errorf("database: unsupported driver %q", driver)
 	}
@@ -66,6 +80,31 @@ func Open(driver, dsn string, maxOpen, maxIdle int) (*gorm.DB, error) {
 	sqlDB.SetConnMaxLifetime(time.Hour)
 
 	return db, nil
+}
+
+// postgresDialector builds the GORM dialector for a Postgres DSN.
+//
+// It differs from gormpostgres.Open in one way: timestamps are scanned in
+// UTC. The application writes UTC everywhere (gorm.Config.NowFunc), but
+// pgx decodes a timestamptz into the host process's local zone unless told
+// otherwise — which would make API responses depend on where the server
+// happens to run, and differ from the SQLite path. Registering the codec
+// with ScanLocation UTC makes both dialects report the same instant in the
+// same zone.
+func postgresDialector(dsn string) gorm.Dialector {
+	return gormpostgres.New(gormpostgres.Config{
+		DSN: dsn,
+		OptionOpenDB: []stdlib.OptionOpenDB{
+			stdlib.OptionAfterConnect(func(_ context.Context, conn *pgx.Conn) error {
+				conn.TypeMap().RegisterType(&pgtype.Type{
+					Name:  "timestamptz",
+					OID:   pgtype.TimestamptzOID,
+					Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC},
+				})
+				return nil
+			}),
+		},
+	})
 }
 
 // withSQLitePragmas appends connection pragmas to a SQLite DSN. WAL mode
@@ -92,14 +131,25 @@ func ensureDir(dir string) error {
 }
 
 // Migrate applies embedded SQL migrations newer than the recorded
-// version. Files live in migrations/ and are named:
+// version. The set is chosen from the connection's dialect:
 //
-//	0001_create_users.up.sql   — applied in order
-//	0001_create_users.down.sql — (optional) manual rollback reference
+//	migrations/sqlite/0001_create_users.up.sql
+//	migrations/postgres/0001_create_users.up.sql
 //
-// Each up-migration runs inside a transaction; the schema_migrations
-// table records the highest applied version.
+// Files are named <version>_<description>.up.sql (applied in version
+// order); a matching .down.sql is kept as manual rollback documentation
+// and is never executed by this runner.
+//
+// Each up-migration runs inside a transaction, together with the row that
+// records it, so a failed file leaves no version behind. schema_migrations
+// itself is created here rather than by a migration file: its shape is
+// identical on both dialects.
 func Migrate(ctx context.Context, db *gorm.DB) error {
+	dialect, err := migrationDialect(db)
+	if err != nil {
+		return err
+	}
+
 	if err := db.WithContext(ctx).Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY,
 		name    TEXT NOT NULL,
@@ -108,7 +158,7 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		return fmt.Errorf("database: create schema_migrations: %w", err)
 	}
 
-	files, err := upMigrations()
+	files, err := upMigrations(dialect)
 	if err != nil {
 		return err
 	}
@@ -122,10 +172,15 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		if m.version <= current {
 			continue
 		}
-		sqlText, err := migrationFS.ReadFile("migrations/" + m.name)
+		sqlText, err := migrationFS.ReadFile(path.Join("migrations", dialect, m.name))
 		if err != nil {
 			return fmt.Errorf("database: read migration %s: %w", m.name, err)
 		}
+		// One Exec for the whole file. That is safe on both drivers: the
+		// pgx stdlib connection uses the simple query protocol whenever a
+		// statement carries no bind arguments, and that protocol accepts
+		// multiple semicolon-separated statements — so this stays a single
+		// round trip and still runs inside the transaction below.
 		err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if err := tx.Exec(string(sqlText)).Error; err != nil {
 				return fmt.Errorf("apply %s: %w", m.name, err)
@@ -135,9 +190,21 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		if err != nil {
 			return err
 		}
-		slog.InfoContext(ctx, "migration applied", "version", m.version, "name", m.name)
+		slog.InfoContext(ctx, "migration applied", "dialect", dialect, "version", m.version, "name", m.name)
 	}
 	return nil
+}
+
+// migrationDialect maps the open connection's dialect to its migrations
+// subdirectory. GORM reports the dialector name ("sqlite", "postgres");
+// anything else is refused rather than silently applying the wrong DDL.
+func migrationDialect(db *gorm.DB) (string, error) {
+	switch name := db.Dialector.Name(); name {
+	case "sqlite", "postgres":
+		return name, nil
+	default:
+		return "", fmt.Errorf("database: no migrations for dialect %q", name)
+	}
 }
 
 type migration struct {
@@ -145,8 +212,8 @@ type migration struct {
 	name    string
 }
 
-func upMigrations() ([]migration, error) {
-	entries, err := fs.Glob(migrationFS, "migrations/*.up.sql")
+func upMigrations(dialect string) ([]migration, error) {
+	entries, err := fs.Glob(migrationFS, path.Join("migrations", dialect, "*.up.sql"))
 	if err != nil {
 		return nil, err
 	}
