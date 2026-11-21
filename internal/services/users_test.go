@@ -3,7 +3,13 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/mrizkihidayat66/go-react-boilerplate/internal/models"
 )
@@ -189,10 +195,153 @@ func TestLastAdminProtection(t *testing.T) {
 		t.Fatalf("last-admin demote: got %v, want role field error", err)
 	}
 
-	// Deleting the last active admin also fails.
-	err = svc.Delete(context.Background(), second.ID, second.ID)
+	// Deleting the last active admin also fails. The actor must be a
+	// different user: with actor == target the self-delete guard answers
+	// first and the last-admin rule is never reached.
+	err = svc.Delete(context.Background(), admin.ID, second.ID)
 	if !hasFieldError(err, "id") {
 		t.Fatalf("last-admin delete: got %v, want id field error", err)
+	}
+}
+
+// TestDeleteLastAdminRefused pins the last-admin delete rule on its own.
+// The actor is a different user from the target, so the self-delete guard
+// cannot mask the result; before the guard was wired up this delete
+// succeeded and left the system with no administrator.
+func TestDeleteLastAdminRefused(t *testing.T) {
+	db := newTestDB(t)
+	admin := seedUser(t, db, "Ada", "ada@example.com", "password123") // first user: admin
+	bystander := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	svc := NewUserService(db)
+
+	err := svc.Delete(context.Background(), bystander.ID, admin.ID)
+	if !hasFieldError(err, "id") {
+		t.Fatalf("delete last active admin: got %v, want id field error", err)
+	}
+	if _, err := svc.GetByID(context.Background(), admin.ID); err != nil {
+		t.Fatalf("last active admin was deleted: %v", err)
+	}
+}
+
+// TestConcurrentAdminDeletesKeepOneAdmin covers the read-then-delete race:
+// two admins deleting each other must not both succeed, or the system
+// ends up with zero administrators.
+func TestConcurrentAdminDeletesKeepOneAdmin(t *testing.T) {
+	db := newFileTestDB(t)
+	// Widen the check-then-write window on purpose. Without this the two
+	// goroutines almost always finish in sequence and the test passes even
+	// against the old read-then-delete code; with it, the old code lost
+	// both admins in 20/20 rounds while the transactional version never
+	// did. A sleep in a query hook is test-only instrumentation — the
+	// production code is unchanged.
+	db.Callback().Query().After("gorm:query").Register("test:slow_user_count", func(tx *gorm.DB) {
+		if strings.Contains(strings.ToUpper(tx.Statement.SQL.String()), "COUNT(") {
+			time.Sleep(150 * time.Millisecond)
+		}
+	})
+	first := seedUser(t, db, "Ada", "ada@example.com", "password123")
+	svc := NewUserService(db)
+	second, err := svc.Create(context.Background(), CreateUserInput{
+		Name: "Grace", Email: "grace@example.com", Password: "password123",
+		Role: models.RoleAdmin, IsActive: true,
+	})
+	if err != nil {
+		t.Fatalf("create second admin: %v", err)
+	}
+
+	var start sync.WaitGroup
+	start.Add(1)
+	var done sync.WaitGroup
+	for _, pair := range [][2]uint{{first.ID, second.ID}, {second.ID, first.ID}} {
+		done.Add(1)
+		go func(actor, target uint) {
+			defer done.Done()
+			start.Wait()
+			// A failure (including a lock error) is acceptable; losing
+			// both admins is not, and that is what the assertion below
+			// checks.
+			_ = svc.Delete(context.Background(), actor, target)
+		}(pair[0], pair[1])
+	}
+	start.Done()
+	done.Wait()
+
+	var admins int64
+	if err := db.Model(&models.User{}).
+		Where("role = ? AND is_active = ?", models.RoleAdmin, true).
+		Count(&admins).Error; err != nil {
+		t.Fatalf("count admins: %v", err)
+	}
+	if admins < 1 {
+		t.Fatalf("active admins after concurrent deletes = %d, want at least 1", admins)
+	}
+}
+
+// TestConcurrentFirstRegistrationsCreateOneAdmin covers the bootstrap
+// race: on an empty database, two registrations racing through the
+// "first user becomes admin" rule must not both be promoted.
+func TestConcurrentFirstRegistrationsCreateOneAdmin(t *testing.T) {
+	db := newFileTestDB(t)
+	svc := NewUserService(db)
+
+	var start sync.WaitGroup
+	start.Add(1)
+	var done sync.WaitGroup
+	for i, email := range []string{"ada@example.com", "grace@example.com"} {
+		done.Add(1)
+		go func(i int, email string) {
+			defer done.Done()
+			start.Wait()
+			_, _ = svc.Create(context.Background(), CreateUserInput{
+				Name: fmt.Sprintf("User %d", i), Email: email,
+				Password: "password123", IsActive: true,
+			})
+		}(i, email)
+	}
+	start.Done()
+	done.Wait()
+
+	var admins int64
+	if err := db.Model(&models.User{}).
+		Where("role = ?", models.RoleAdmin).
+		Count(&admins).Error; err != nil {
+		t.Fatalf("count admins: %v", err)
+	}
+	if admins != 1 {
+		t.Fatalf("admins after concurrent first registrations = %d, want exactly 1", admins)
+	}
+}
+
+// TestAdminPasswordResetRevokesSessions proves an administrator-forced
+// password reset invalidates sessions that were issued with the old
+// password — otherwise a stolen session survives the reset.
+func TestAdminPasswordResetRevokesSessions(t *testing.T) {
+	db := newTestDB(t)
+	admin := seedUser(t, db, "Ada", "ada@example.com", "password123") // first user: admin
+	user := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	auth := NewAuthService(db, time.Hour)
+	svc := NewUserService(db)
+
+	token, _, err := auth.Login(context.Background(), "grace@example.com", "password123")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+
+	_, err = svc.Update(context.Background(), admin.ID, user.ID, UpdateUserInput{
+		Password: strPtr("newpassword456"),
+	})
+	if err != nil {
+		t.Fatalf("admin password reset: %v", err)
+	}
+
+	if _, _, err := auth.Resolve(context.Background(), token); err != ErrUnauthorized {
+		t.Fatalf("old session after admin reset: got %v, want ErrUnauthorized", err)
+	}
+	if _, _, err := auth.Login(context.Background(), "grace@example.com", "password123"); err != ErrInvalidCredentials {
+		t.Fatalf("old password: got %v, want ErrInvalidCredentials", err)
+	}
+	if _, _, err := auth.Login(context.Background(), "grace@example.com", "newpassword456"); err != nil {
+		t.Fatalf("new password login: %v", err)
 	}
 }
 
@@ -237,4 +386,86 @@ func hasFieldError(err error, field string) bool {
 	}
 	_, ok := ve.Fields[field]
 	return ok
+}
+
+// TestCreateRejectsWhitespaceOnlyName covers the gap between the DTO's
+// min=2 rule and the trimmed value the service stores: "  " is two
+// characters but an empty name.
+func TestCreateRejectsWhitespaceOnlyName(t *testing.T) {
+	db := newTestDB(t)
+	svc := NewUserService(db)
+
+	_, err := svc.Create(context.Background(), CreateUserInput{
+		Name: "  ", Email: "blank@example.com", Password: "password123", IsActive: true,
+	})
+	if !hasFieldError(err, "name") {
+		t.Fatalf("whitespace-only name: got %v, want name field error", err)
+	}
+}
+
+func TestUpdateRejectsWhitespaceOnlyName(t *testing.T) {
+	db := newTestDB(t)
+	admin := seedUser(t, db, "Ada", "ada@example.com", "password123")
+	user := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	svc := NewUserService(db)
+
+	_, err := svc.Update(context.Background(), admin.ID, user.ID, UpdateUserInput{
+		Name: strPtr(" \t "),
+	})
+	if !hasFieldError(err, "name") {
+		t.Fatalf("whitespace-only name: got %v, want name field error", err)
+	}
+}
+
+// TestCreateRejectsOverlongPasswordBytes covers bcrypt's 72-BYTE limit.
+// The DTO's max=72 counts runes, so 40 two-byte characters (80 bytes)
+// used to pass validation and then fail inside bcrypt as a 500.
+func TestCreateRejectsOverlongPasswordBytes(t *testing.T) {
+	db := newTestDB(t)
+	svc := NewUserService(db)
+
+	// 40 × "é" = 40 runes, 80 bytes.
+	long := strings.Repeat("é", 40)
+	if len([]rune(long)) > 72 {
+		t.Fatalf("fixture is %d runes, expected under the rune limit", len([]rune(long)))
+	}
+
+	_, err := svc.Create(context.Background(), CreateUserInput{
+		Name: "Ada", Email: "ada@example.com", Password: long, IsActive: true,
+	})
+	if !hasFieldError(err, "password") {
+		t.Fatalf("overlong password: got %v, want password field error", err)
+	}
+
+	// The same bytes through an admin update must be rejected the same
+	// way rather than reaching bcrypt.
+	admin := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	_, err = svc.Update(context.Background(), admin.ID, admin.ID, UpdateUserInput{
+		Password: strPtr(long),
+	})
+	if !hasFieldError(err, "password") {
+		t.Fatalf("overlong password on update: got %v, want password field error", err)
+	}
+}
+
+// TestListClampsPagination covers the offset overflow: (page-1)*per_page
+// with a huge page goes negative, and GORM drops a non-positive OFFSET,
+// so the request silently returned page 1.
+func TestListClampsPagination(t *testing.T) {
+	db := newTestDB(t)
+	svc := NewUserService(db)
+	for i := 0; i < 3; i++ {
+		seedUser(t, db, fmt.Sprintf("User %d", i), fmt.Sprintf("u%d@example.com", i), "password123")
+	}
+
+	res, err := svc.List(context.Background(), ListQuery{Page: int(^uint(0) >> 1), PerPage: 10})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if res.Page > maxPage {
+		t.Fatalf("page = %d, want it clamped to <= %d", res.Page, maxPage)
+	}
+	if len(res.Users) != 0 {
+		t.Fatalf("users on an out-of-range page = %d, want 0", len(res.Users))
+	}
 }

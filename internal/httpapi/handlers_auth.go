@@ -24,13 +24,13 @@ type loginRequest struct {
 type registerRequest struct {
 	Name     string `json:"name" validate:"required,min=2,max=255"`
 	Email    string `json:"email" validate:"required,email,max=255"`
-	Password string `json:"password" validate:"required,min=8,max=72"`
+	Password string `json:"password" validate:"required,min=8,maxbytes=72"`
 }
 
 // changePasswordRequest is the password-change payload.
 type changePasswordRequest struct {
 	CurrentPassword string `json:"current_password" validate:"required"`
-	NewPassword     string `json:"new_password" validate:"required,min=8,max=72"`
+	NewPassword     string `json:"new_password" validate:"required,min=8,maxbytes=72"`
 }
 
 // userResponse is the user shape returned to clients. It never includes

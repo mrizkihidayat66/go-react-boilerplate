@@ -38,12 +38,19 @@ func newTestServer(t *testing.T) (*httptest.Server, *testClient) {
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)
 
+	return srv, newTestClient(t, srv.URL)
+}
+
+// newTestClient returns an independent cookie-aware client for an
+// existing test server — a second browser, so a test can hold two
+// sessions at once.
+func newTestClient(t *testing.T, base string) *testClient {
+	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatalf("cookie jar: %v", err)
 	}
-	client := &http.Client{Jar: jar}
-	return srv, &testClient{t: t, base: srv.URL, client: client}
+	return &testClient{t: t, base: base, client: &http.Client{Jar: jar}}
 }
 
 // testClient is a cookie-aware JSON client mirroring how the SPA talks to
@@ -344,5 +351,220 @@ func TestUnknownJSONFieldsRejected(t *testing.T) {
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("unknown field = %d, want 400", resp.StatusCode)
+	}
+}
+
+// TestNonASCIIPasswordIs422Not500 covers the rune-vs-byte mismatch: 40
+// "é" is 40 runes (passes max=72) but 80 bytes, which bcrypt refuses.
+// Before the fix that error was not a domain error and became a 500.
+func TestNonASCIIPasswordIs422Not500(t *testing.T) {
+	_, c := newTestServer(t)
+	long := strings.Repeat("é", 40)
+
+	resp, body := c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name": "Ada", "email": "ada@example.com", "password": long,
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("register status = %d body = %v, want 422", resp.StatusCode, body)
+	}
+	if _, ok := body["errors"].(map[string]any)["password"]; !ok {
+		t.Fatalf("expected a password field error, got %v", body["errors"])
+	}
+}
+
+// TestChangePasswordFieldNamesAreJSONNames covers the field-name bug:
+// the 422 key was the lowercased Go identifier ("newpassword") instead
+// of the JSON name the form uses ("new_password").
+func TestChangePasswordFieldNamesAreJSONNames(t *testing.T) {
+	_, c := newTestServer(t)
+	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name": "Ada", "email": "ada@example.com", "password": "password123",
+	})
+
+	// Too short: a validator (not service) error, which is the path that
+	// used to lowercase the Go field name.
+	resp, body := c.do(http.MethodPut, "/api/v1/me/password", map[string]any{
+		"current_password": "password123", "new_password": "short",
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d body = %v, want 422", resp.StatusCode, body)
+	}
+	errs, _ := body["errors"].(map[string]any)
+	if _, ok := errs["new_password"]; !ok {
+		t.Fatalf("expected new_password in %v", errs)
+	}
+	if _, ok := errs["newpassword"]; ok {
+		t.Fatalf("lowercased Go field name leaked into the response: %v", errs)
+	}
+
+	// The service-level path (wrong current password) must use the same
+	// key, so the frontend can map both onto the same input.
+	resp, body = c.do(http.MethodPut, "/api/v1/me/password", map[string]any{
+		"current_password": "wrong-password", "new_password": "newpassword456",
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d body = %v, want 422", resp.StatusCode, body)
+	}
+	errs, _ = body["errors"].(map[string]any)
+	if _, ok := errs["current_password"]; !ok {
+		t.Fatalf("expected current_password in %v", errs)
+	}
+}
+
+// TestWhitespaceNameRejected covers the trimmed-name rule at the HTTP
+// layer: "  " passed min=2 and was stored as "".
+func TestWhitespaceNameRejected(t *testing.T) {
+	_, c := newTestServer(t)
+
+	resp, body := c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name": "  ", "email": "ada@example.com", "password": "password123",
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("register status = %d body = %v, want 422", resp.StatusCode, body)
+	}
+	if _, ok := body["errors"].(map[string]any)["name"]; !ok {
+		t.Fatalf("expected a name field error, got %v", body["errors"])
+	}
+}
+
+// TestPaginationOverflow covers the offset overflow: an absurd page used
+// to return page 1 because the negative OFFSET was dropped.
+func TestPaginationOverflow(t *testing.T) {
+	_, c := newTestServer(t)
+	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name": "Ada", "email": "ada@example.com", "password": "password123",
+	})
+
+	// Overflowing int on 64-bit; Atoi reports ErrRange and saturates.
+	resp, body := c.do(http.MethodGet, "/api/v1/users?page=9223372036854775807&per_page=10", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %v", resp.StatusCode, body)
+	}
+	users, _ := body["users"].([]any)
+	if len(users) != 0 {
+		t.Fatalf("users on an overflowing page = %d, want 0", len(users))
+	}
+
+	// A non-numeric page falls back to the default first page.
+	resp, body = c.do(http.MethodGet, "/api/v1/users?page=abc", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %v", resp.StatusCode, body)
+	}
+	if body["page"].(float64) != 1 {
+		t.Fatalf("page = %v, want 1", body["page"])
+	}
+}
+
+// TestAdminPasswordResetRevokesSessionOverHTTP is the end-to-end version
+// of the service test: an admin resets another user's password, and the
+// victim's existing session cookie stops working.
+func TestAdminPasswordResetRevokesSessionOverHTTP(t *testing.T) {
+	_, admin := newTestServer(t)
+	admin.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name": "Ada", "email": "ada@example.com", "password": "password123",
+	})
+	_, body := admin.do(http.MethodPost, "/api/v1/users", map[string]any{
+		"name": "Grace", "email": "grace@example.com", "password": "password123",
+	})
+	id := int(body["id"].(float64))
+
+	// Grace logs in from a second client and holds a valid session.
+	victim := newTestClient(t, admin.base)
+	if resp, _ := victim.do(http.MethodPost, "/api/v1/auth/login", map[string]any{
+		"email": "grace@example.com", "password": "password123",
+	}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("victim login = %d", resp.StatusCode)
+	}
+	if resp, _ := victim.do(http.MethodGet, "/api/v1/me", nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("victim me before reset = %d", resp.StatusCode)
+	}
+
+	// Admin forces a reset.
+	if resp, b := admin.do(http.MethodPut, fmt.Sprintf("/api/v1/users/%d", id), map[string]any{
+		"password": "newpassword456",
+	}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin reset = %d %v", resp.StatusCode, b)
+	}
+
+	if resp, _ := victim.do(http.MethodGet, "/api/v1/me", nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("victim me after reset = %d, want 401", resp.StatusCode)
+	}
+}
+
+// TestAdminCreateRejectsWhitespaceName and
+// TestAdminUpdateRejectsWhitespaceName cover the admin routes, which share
+// the trimmed-name rule with registration.
+func TestAdminCreateRejectsWhitespaceName(t *testing.T) {
+	_, c := newTestServer(t)
+	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name": "Ada", "email": "ada@example.com", "password": "password123",
+	})
+
+	resp, body := c.do(http.MethodPost, "/api/v1/users", map[string]any{
+		"name": "  ", "email": "blank@example.com", "password": "password123",
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("create status = %d body = %v, want 422", resp.StatusCode, body)
+	}
+	if _, ok := body["errors"].(map[string]any)["name"]; !ok {
+		t.Fatalf("expected a name field error, got %v", body["errors"])
+	}
+}
+
+func TestAdminUpdateRejectsWhitespaceName(t *testing.T) {
+	_, c := newTestServer(t)
+	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name": "Ada", "email": "ada@example.com", "password": "password123",
+	})
+	_, body := c.do(http.MethodPost, "/api/v1/users", map[string]any{
+		"name": "Grace", "email": "grace@example.com", "password": "password123",
+	})
+	id := int(body["id"].(float64))
+
+	resp, body := c.do(http.MethodPut, fmt.Sprintf("/api/v1/users/%d", id), map[string]any{
+		"name": " ",
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("update status = %d body = %v, want 422", resp.StatusCode, body)
+	}
+	if _, ok := body["errors"].(map[string]any)["name"]; !ok {
+		t.Fatalf("expected a name field error, got %v", body["errors"])
+	}
+}
+
+// TestAdminCreateRejectsOverlongPasswordBytes covers the same byte limit
+// on the admin creation route.
+func TestAdminCreateRejectsOverlongPasswordBytes(t *testing.T) {
+	_, c := newTestServer(t)
+	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name": "Ada", "email": "ada@example.com", "password": "password123",
+	})
+
+	resp, body := c.do(http.MethodPost, "/api/v1/users", map[string]any{
+		"name": "Grace", "email": "grace@example.com", "password": strings.Repeat("é", 40),
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("create status = %d body = %v, want 422", resp.StatusCode, body)
+	}
+	if _, ok := body["errors"].(map[string]any)["password"]; !ok {
+		t.Fatalf("expected a password field error, got %v", body["errors"])
+	}
+}
+
+// TestDeleteOtherAdminStillAllowed guards the other side of the rule: an
+// admin may still delete a different admin while a second one remains.
+func TestDeleteOtherAdminStillAllowed(t *testing.T) {
+	_, c := newTestServer(t)
+	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name": "Ada", "email": "ada@example.com", "password": "password123",
+	})
+	_, body := c.do(http.MethodPost, "/api/v1/users", map[string]any{
+		"name": "Grace", "email": "grace@example.com", "password": "password123", "role": "admin",
+	})
+	id := int(body["id"].(float64))
+
+	resp, _ := c.do(http.MethodDelete, fmt.Sprintf("/api/v1/users/%d", id), nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete second admin = %d, want 204", resp.StatusCode)
 	}
 }

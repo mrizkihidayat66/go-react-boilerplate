@@ -120,7 +120,10 @@ rolling renewal. Why not JWT:
 
 - **Revocation**: logging out, disabling a user, or changing a password
   takes effect immediately. With JWT you need a denylist — at which
-  point you have built sessions with extra steps.
+  point you have built sessions with extra steps. A password change and
+  an administrator-forced password reset both delete every session of
+  the affected user in the same transaction as the new hash, so a stolen
+  session does not outlive either.
 - **No token choreography**: no refresh tokens, no clock skew, no
   signing-key rotation story.
 - **You always have a database** in this architecture anyway.
@@ -143,6 +146,29 @@ service layer promotes user #1 to `admin` at creation time. If you
 dislike this, delete the rule and add an invite/CLI flow — the guards
 (last-admin protection, self-lockout) live in one place.
 
+Two rules that look like plain reads but are not, and how they are made
+safe:
+
+- **First user becomes admin** (`UserService.Create`). A `Count` followed
+  by an `INSERT` lets two concurrent registrations on a fresh deployment
+  both see zero users and both become admin. The count and the insert run
+  in one transaction; a registration that sees an empty table takes a
+  write lock on `users` and re-counts before inserting, so exactly one
+  wins. Existing deployments (the normal case) take the plain insert
+  path.
+- **The last active admin cannot be demoted, deactivated or deleted**
+  (`UserService.Update`/`Delete`). This is a count plus a write too. It
+  runs in one transaction under the same write lock, so two admins
+  deleting each other cannot both pass the count and leave the system
+  with no administrator. The lock is dialect-specific (`LOCK TABLE …
+  IN SHARE ROW EXCLUSIVE MODE` on PostgreSQL, a no-op `UPDATE` that
+  takes SQLite's write lock) and lives in `lockUsers`.
+
+Self-deletion and self-deactivation are refused before either rule runs,
+so a 422 for "you cannot delete your own account" does not mean the
+last-admin rule was checked. Tests that cover the last-admin rule must
+use an actor different from the target for that reason.
+
 ### Validation: tags on DTOs, errors by shape
 
 Request structs carry `validate:"required,email"` tags
@@ -151,6 +177,30 @@ Request structs carry `validate:"required,email"` tags
 frontend mirrors the rules with zod for instant feedback. The two rule
 sets are hand-synced — there is no schema-sharing magic; keep the
 messages aligned when you change one.
+
+Three details the error shape depends on:
+
+- **Keys are JSON names, not Go names.** `NewValidator` installs a
+  tag-name function that reads each field's `json` tag, so a 422 for
+  `changePasswordRequest` is keyed `new_password` (what the client sent,
+  and what the form maps back onto its input) rather than `newpassword`.
+  Service-level errors use the same keys by hand.
+- **Password length is limited in bytes.** `max=72` counts runes, but
+  bcrypt refuses inputs over 72 *bytes*; 40 accented characters are 40
+  runes and 80 bytes, so they passed validation and then failed inside
+  bcrypt as a 500. Password fields use a custom `maxbytes=72` tag, and
+  `services.ValidatePasswordLength` re-checks at the service layer so a
+  caller that skips the HTTP validator still gets a 422.
+- **Names are validated after trimming.** The validator sees the raw
+  string, so `"  "` satisfies `min=2` and would be stored as an empty
+  name. The service trims first and applies the length rule to the
+  trimmed value.
+
+Pagination (`?page=`, `?per_page=`) is clamped in `UserService.List`:
+`per_page` to `[1, 100]` (default 20) and `page` to at most 1,000,000.
+The offset is `(page-1)*per_page`, and an unbounded page overflows to a
+negative offset — which GORM drops entirely, silently returning page 1
+for a request that should return nothing.
 
 ### Frontend structure
 
