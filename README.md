@@ -1,19 +1,24 @@
 # Go React Starter
 
 A production-oriented, reusable starter for web applications: a Go
-backend (chi + GORM + SQLite) with a React + TypeScript SPA (Vite,
-Tailwind CSS, shadcn-style UI) embedded into a single binary.
+backend (chi + GORM + SQLite or PostgreSQL) with a React + TypeScript
+SPA (Vite, Tailwind CSS, shadcn-style UI) embedded into a single binary.
 
 ```
 single Go binary + database + configuration
 ```
 
+SQLite is the default — no server to run, no CGO, one file to back up.
+PostgreSQL is a first-class alternative: set `DB_DRIVER=postgres` and
+`DATABASE_URL` and the same binary runs against it, with its own
+migrations. See [docs/deployment.md](docs/deployment.md#postgresql).
+
 Designed for a solo developer who wants a serious foundation — not a
 hello-world — with authentication, authorization, CRUD, validation,
 migrations, tests, security defaults, and a real admin UI already wired.
 
-- **Backend**: Go 1.27, chi, GORM, SQLite (pure Go, no CGO), slog,
-  validator, session auth
+- **Backend**: Go 1.27, chi, GORM, SQLite (pure Go, no CGO) or
+  PostgreSQL (pgx), slog, validator, session auth
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS 4,
   TanStack Query, react-hook-form + zod, shadcn-style components
 - **Testing**: Go unit/integration tests, Playwright E2E
@@ -53,7 +58,7 @@ Set `APP_ENV=production` and `SESSION_SECRET=$(openssl rand -hex 32)`
 |---|---|
 | Configuration | `internal/config` (env + `.env`) |
 | Logging | `internal/logging` (slog, request IDs) |
-| Database & migrations | `internal/database` (embedded SQL migrations) |
+| Database & migrations | `internal/database` (embedded SQL, per dialect) |
 | Models | `internal/models` |
 | Business logic | `internal/services` (auth, users) |
 | HTTP layer | `internal/httpapi` (router, middleware, handlers) |
@@ -69,7 +74,10 @@ Set `APP_ENV=production` and `SESSION_SECRET=$(openssl rand -hex 32)`
 - **Authorization**: role middleware (`user`/`admin`), last-admin and
   self-lockout guards
 - **CRUD**: full user management (search, filter, pagination, create,
-  edit, delete) through React → API → service → SQLite
+  edit, delete) through React → API → service → SQLite or PostgreSQL
+- **Database portability**: SQLite by default; `DB_DRIVER=postgres`
+  switches dialect with per-dialect migrations and an integration test
+  (`POSTGRES_TEST_DSN`) that runs the real schema against a real server
 - **Validation**: server-side (validator tags → 422 field errors) and
   client-side (zod), mirrored messages
 - **Security**: bcrypt, CSRF double-submit (HMAC), rate limiting,
