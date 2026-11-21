@@ -1,6 +1,12 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        # Baked into the binary and reported by GET /healthz. Keep it in
+        # step with package.json when you cut a release, or override it
+        # per build: VERSION=0.2.0 docker compose build
+        VERSION: ${VERSION:-0.1.0}
     ports:
       - "8080:8080"
     environment:
