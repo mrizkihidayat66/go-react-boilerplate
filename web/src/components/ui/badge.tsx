@@ -10,7 +10,9 @@ const badgeVariants = cva(
       variant: {
         default: 'border-transparent bg-primary text-primary-foreground',
         secondary: 'border-transparent bg-secondary text-secondary-foreground',
-        destructive: 'border-transparent bg-destructive text-destructive-foreground',
+        // `destructive-fill`: --destructive is the text red and is too light
+        // to carry white text in dark mode (Design-System §2.7).
+        destructive: 'border-transparent bg-destructive-fill text-destructive-foreground',
         outline: 'text-foreground',
         success: 'border-status-success-border bg-status-success-surface text-status-success',
         warning: 'border-status-warning-border bg-status-warning-surface text-status-warning',

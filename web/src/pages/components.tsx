@@ -134,6 +134,7 @@ import { Toggle } from '@/components/ui/toggle'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDocumentTitle } from '@/lib/use-document-title'
+import { cn } from '@/lib/utils'
 
 function Section({
   title,
@@ -158,10 +159,28 @@ function Section({
 function Row({ label, children }: { label?: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
-      {label && <span className="text-muted-foreground w-28 shrink-0 text-sm">{label}</span>}
+      {label && <span className="text-text-muted w-28 shrink-0 text-body">{label}</span>}
       {children}
     </div>
   )
+}
+
+/** A token chip: a filled square plus the token's name and its job. */
+function Swatch({ className, label, note }: { className: string; label: string; note?: string }) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className={cn('border-border-strong size-10 shrink-0 rounded-md border', className)} />
+      <div className="min-w-0">
+        <p className="text-body text-text">{label}</p>
+        {note && <p className="text-caption text-text-muted">{note}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** A small label for the sub-groups inside the token section. */
+function Eyebrow({ children }: { children: React.ReactNode }) {
+  return <p className="text-micro text-text-muted uppercase">{children}</p>
 }
 
 const demoSchema = z.object({
@@ -415,21 +434,183 @@ export function ComponentsPage() {
     <TooltipProvider delayDuration={200}>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Components</h1>
-          <p className="text-muted-foreground text-sm">
-            The starter's UI primitives and states — a living style guide for restyling.
+          <h1 className="text-h1 text-text">Components</h1>
+          <p className="text-body text-text-muted">
+            The starter's design tokens, UI primitives and states — a living style guide. The contract
+            behind it is <code>docs/Design-System.md</code>.
           </p>
         </div>
 
         {/* Typography */}
-        <Section title="Typography" description="Text scale from page title to caption.">
-          <div className="space-y-2">
-            <p className="text-2xl font-semibold tracking-tight">Heading / text-2xl</p>
-            <p className="text-lg font-semibold">Section title / text-lg</p>
-            <p className="text-base">Body text / text-base</p>
-            <p className="text-muted-foreground text-sm">Muted helper text / text-sm</p>
-            <p className="text-muted-foreground text-xs">Caption / text-xs</p>
-            <p className="text-destructive text-sm">Destructive error message</p>
+        <Section
+          title="Typography"
+          description="The token scale, display down to micro. Body is 14/22 — this is a data-dense console, not prose."
+        >
+          <div className="space-y-3">
+            <p className="text-display text-text">Display / text-display</p>
+            <p className="text-h1 text-text">Page title / text-h1</p>
+            <p className="text-h2 text-text">Section title / text-h2</p>
+            <p className="text-h3 text-text">Card title / text-h3</p>
+            <p className="text-h4 text-text">Subsection / text-h4</p>
+            <p className="text-body-lg text-text">Prose / text-body-lg</p>
+            <p className="text-body text-text">Body / text-body — the default 14/22</p>
+            <p className="text-body text-text-secondary">Secondary body / text-text-secondary</p>
+            <p className="text-body text-text-muted">Muted body / text-text-muted — helper text, timestamps</p>
+            <p className="text-caption text-text-muted">Caption / text-caption — table captions and metadata</p>
+            <p className="text-micro text-text-muted uppercase">Micro / text-micro — eyebrows only</p>
+            <p className="text-stat tabular text-text">1,204 / text-stat</p>
+            <p className="text-body text-destructive">Error text / text-destructive</p>
+          </div>
+        </Section>
+
+        {/* Design tokens */}
+        <Section
+          title="Design tokens"
+          description="The layer behind every primitive: surfaces, text, borders, accent roles, status and elevation. Change a value in web/src/index.css and this whole page follows — no component edits."
+        >
+          <div className="space-y-8">
+            <div className="space-y-3">
+              <Eyebrow>Surfaces</Eyebrow>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Swatch className="bg-surface" label="bg-surface" note="Page background" />
+                <Swatch className="bg-surface-raised" label="bg-surface-raised" note="Cards, sidebar, topbar" />
+                <Swatch className="bg-surface-sunken" label="bg-surface-sunken" note="Wells, table header" />
+                <Swatch className="bg-surface-hover" label="bg-surface-hover" note="Row and item hover" />
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <Eyebrow>Text</Eyebrow>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="border-border bg-surface-raised rounded-md border p-3">
+                  <p className="text-body text-text">text-text</p>
+                  <p className="text-caption text-text-muted">Headings and primary content</p>
+                </div>
+                <div className="border-border bg-surface-raised rounded-md border p-3">
+                  <p className="text-body text-text-secondary">text-text-secondary</p>
+                  <p className="text-caption text-text-muted">Labels and secondary metadata</p>
+                </div>
+                <div className="border-border bg-surface-raised rounded-md border p-3">
+                  <p className="text-body text-text-muted">text-text-muted</p>
+                  <p className="text-caption text-text-muted">Placeholders and timestamps</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <Eyebrow>Borders</Eyebrow>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="border-border rounded-md border-2 p-3">
+                  <p className="text-caption text-text-muted">border-border — cards, panels</p>
+                </div>
+                <div className="border-border-strong rounded-md border-2 p-3">
+                  <p className="text-caption text-text-muted">border-border-strong — inputs, controls</p>
+                </div>
+                <div className="border-divider rounded-md border-2 p-3">
+                  <p className="text-caption text-text-muted">border-divider — table rows, rules</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <Eyebrow>Accent — three roles, one hue</Eyebrow>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="border-border bg-surface-raised rounded-md border p-3">
+                  <div className="bg-accent-decor mb-2 h-6 rounded-sm" />
+                  <p className="text-body text-text">bg-accent-decor</p>
+                  <p className="text-caption text-text-muted">Decorative only — never text</p>
+                </div>
+                <div className="border-border bg-surface-raised rounded-md border p-3">
+                  <div className="bg-accent-fill text-on-accent mb-2 grid h-6 place-items-center rounded-sm text-caption">
+                    Aa
+                  </div>
+                  <p className="text-body text-text">bg-accent-fill</p>
+                  <p className="text-caption text-text-muted">Filled surface, text-on-accent</p>
+                </div>
+                <div className="border-border bg-surface-raised rounded-md border p-3">
+                  <div className="bg-surface mb-2 flex h-6 items-center rounded-sm">
+                    <span className="text-accent-text text-body">Aa</span>
+                  </div>
+                  <p className="text-body text-text">text-accent-text</p>
+                  <p className="text-caption text-text-muted">Links and accent text</p>
+                </div>
+                <div className="border-border bg-surface-raised rounded-md border p-3">
+                  <div className="border-accent-border bg-accent-subtle mb-2 h-6 rounded-sm border" />
+                  <p className="text-body text-text">bg-accent-subtle</p>
+                  <p className="text-caption text-text-muted">Selected rows, active nav</p>
+                </div>
+              </div>
+              <p className="text-caption text-text-muted">
+                All brand values live in one block at the top of <code>web/src/index.css</code>, headed
+                “swap these values for your brand”.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <Eyebrow>Status triples</Eyebrow>
+              <div className="flex flex-wrap gap-2">
+                <span className="border-status-success-border bg-status-success-surface text-status-success rounded-pill border px-2.5 py-0.5 text-caption">
+                  success
+                </span>
+                <span className="border-status-warning-border bg-status-warning-surface text-status-warning rounded-pill border px-2.5 py-0.5 text-caption">
+                  warning
+                </span>
+                <span className="border-status-info-border bg-status-info-surface text-status-info rounded-pill border px-2.5 py-0.5 text-caption">
+                  info
+                </span>
+                <span className="border-status-danger-border bg-status-danger-surface text-status-danger rounded-pill border px-2.5 py-0.5 text-caption">
+                  danger
+                </span>
+                <span className="bg-destructive-fill text-destructive-foreground rounded-pill px-2.5 py-0.5 text-caption">
+                  danger-fill
+                </span>
+              </div>
+              <p className="text-caption text-text-muted">
+                Each status is a triple — foreground, tinted surface, outline. The danger pill uses the
+                text role; the solid chip uses the separate fill role, because no single red clears AA in
+                both jobs.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <Eyebrow>Elevation — two levels</Eyebrow>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="border-border bg-surface-raised shadow-raised-sm rounded-lg border p-4">
+                  <p className="text-body text-text">shadow-raised-sm</p>
+                  <p className="text-caption text-text-muted">Topbar, inline controls</p>
+                </div>
+                <div className="border-border bg-surface-raised shadow-raised rounded-lg border p-4">
+                  <p className="text-body text-text">shadow-raised</p>
+                  <p className="text-caption text-text-muted">Cards, tiles, sidebar</p>
+                </div>
+                <div className="border-border bg-surface-raised shadow-float rounded-lg border p-4">
+                  <p className="text-body text-text">shadow-float</p>
+                  <p className="text-caption text-text-muted">Dropdowns, modals, toasts</p>
+                </div>
+              </div>
+              <p className="text-caption text-text-muted">
+                <code>shadow-sm</code>, <code>shadow-md</code> and <code>shadow-lg</code> are re-pointed
+                onto these, so existing primitives gained the system's elevation without an edit.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <Eyebrow>Radius</Eyebrow>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="border-border bg-surface-sunken rounded-sm border px-3 py-2">
+                  <span className="text-caption text-text-muted">rounded-sm · 6px</span>
+                </div>
+                <div className="border-border bg-surface-sunken rounded-md border px-3 py-2">
+                  <span className="text-caption text-text-muted">rounded-md · 10px</span>
+                </div>
+                <div className="border-border bg-surface-sunken rounded-lg border px-3 py-2">
+                  <span className="text-caption text-text-muted">rounded-lg · 14px</span>
+                </div>
+                <div className="border-border bg-surface-sunken rounded-pill border px-3 py-2">
+                  <span className="text-caption text-text-muted">rounded-pill</span>
+                </div>
+              </div>
+            </div>
           </div>
         </Section>
 
@@ -860,34 +1041,34 @@ export function ComponentsPage() {
               <div className="space-y-2">
                 <Grid gap="gap-2">
                   <GridItem span={12}>
-                    <div className="bg-primary/10 text-center text-xs rounded py-2">12</div>
+                    <div className="bg-accent-subtle text-accent-text text-caption rounded py-2 text-center">12</div>
                   </GridItem>
                 </Grid>
                 <Grid gap="gap-2">
                   <GridItem span={6}>
-                    <div className="bg-primary/10 text-center text-xs rounded py-2">6</div>
+                    <div className="bg-accent-subtle text-accent-text text-caption rounded py-2 text-center">6</div>
                   </GridItem>
                   <GridItem span={6}>
-                    <div className="bg-primary/10 text-center text-xs rounded py-2">6</div>
+                    <div className="bg-accent-subtle text-accent-text text-caption rounded py-2 text-center">6</div>
                   </GridItem>
                 </Grid>
                 <Grid gap="gap-2">
                   <GridItem span={4}>
-                    <div className="bg-primary/10 text-center text-xs rounded py-2">4</div>
+                    <div className="bg-accent-subtle text-accent-text text-caption rounded py-2 text-center">4</div>
                   </GridItem>
                   <GridItem span={4}>
-                    <div className="bg-primary/10 text-center text-xs rounded py-2">4</div>
+                    <div className="bg-accent-subtle text-accent-text text-caption rounded py-2 text-center">4</div>
                   </GridItem>
                   <GridItem span={4}>
-                    <div className="bg-primary/10 text-center text-xs rounded py-2">4</div>
+                    <div className="bg-accent-subtle text-accent-text text-caption rounded py-2 text-center">4</div>
                   </GridItem>
                 </Grid>
                 <Grid gap="gap-2">
                   <GridItem span={8}>
-                    <div className="bg-primary/10 text-center text-xs rounded py-2">8</div>
+                    <div className="bg-accent-subtle text-accent-text text-caption rounded py-2 text-center">8</div>
                   </GridItem>
                   <GridItem span={4}>
-                    <div className="bg-primary/10 text-center text-xs rounded py-2">4</div>
+                    <div className="bg-accent-subtle text-accent-text text-caption rounded py-2 text-center">4</div>
                   </GridItem>
                 </Grid>
               </div>
@@ -900,7 +1081,7 @@ export function ComponentsPage() {
               <Grid gap="gap-2">
                 {['A', 'B', 'C', 'D', 'E', 'F'].map((label) => (
                   <GridItem key={label} span={{ base: 12, md: 6, lg: 4 }}>
-                    <div className="bg-primary/10 text-center text-xs rounded py-4">
+                    <div className="bg-accent-subtle text-accent-text text-caption rounded py-4 text-center">
                       {label} · base 12 / md 6 / lg 4
                     </div>
                   </GridItem>

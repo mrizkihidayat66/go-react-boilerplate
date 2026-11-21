@@ -1,101 +1,266 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Dark mode follows a class on <html>, not the OS. The app sets that class in
-   web/public/theme-init.js (before first paint) and web/src/lib/use-theme.ts.
-   Without this, Tailwind v4 compiles `dark:` to `prefers-color-scheme`, so the
-   toggle and the OS disagree and the wrong rule wins. */
+/* Design tokens — the single source of truth for every value the UI uses.
+   Contract: docs/Design-System.md.
+
+   Nothing in a component should be a literal that lives here: components
+   read these custom properties (through the utilities mapped in
+   @theme inline further down), never a raw hex, px or ms.
+
+   Light is the default; .dark overrides the same properties. The class is
+   applied to <html> before first paint by public/theme-init.js.
+
+   HAZARD: a token declared here but NOT re-exported in @theme inline
+   produces no CSS at all when a component uses the matching utility.
+   There is no build error and no visual error — the class silently does
+   nothing. Add both halves, then grep the built CSS for the class. */
+
+/* Tailwind v4 defaults the `dark:` variant to prefers-color-scheme. This
+   app toggles a class, so the variant must be rebound or every explicit
+   dark: utility would follow the OS instead of the app. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Design tokens. The OKLCH palette and semantic mappings follow the
-   shadcn/ui conventions so generated components drop in unchanged. */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* ==================================================================
+     BRAND — swap these values for your brand.
 
-  /* Status triples: text, tinted surface and outline. One definition per
-     status, so Alert, Badge, Stat and Timeline cannot drift apart. */
-  --status-success: oklch(0.527 0.154 150.069);
-  --status-success-surface: oklch(0.982 0.018 155.826);
+     This is the ONLY place a derived project needs to edit to make the
+     starter its own. Change the violet hues below and the entire UI
+     follows: primary buttons, links, focus rings, selected rows, charts,
+     required markers. Nothing else in the codebase names a brand colour.
+
+     Three roles, because one value cannot do every job (Design-System
+     §2.2). #7C5CFF measures 3.99:1 as text on the page surface, so:
+
+       --accent        decorative only — dots, borders, focus ring,
+                       tints, 2px rules. NEVER text, NEVER a fill.
+       --accent-text   accent-coloured TEXT — links, emphasis, markers.
+       --accent-fill   accent SURFACE carrying --on-accent on top —
+                       primary buttons, filled badges.
+
+     The matching .dark values live in the .dark block below; keep the two
+     halves together. A brand hue almost always needs a lighter value on a
+     dark surface, and splitting them is how a project ends up with a
+     light-mode accent that fails contrast in dark mode.
+     ================================================================== */
+  --accent: #7c5cff;
+  --accent-text: #6e4ce0;
+  --accent-fill: #6e4ce0;
+  --accent-hover: #5f3fd0;
+  --accent-active: #5236b8;
+  --accent-subtle: rgba(124, 92, 255, 0.1);
+  --accent-border: rgba(124, 92, 255, 0.28);
+  --on-accent: #ffffff;
+  /* ===================== end of brand block ========================= */
+
+  /* ---- Surfaces --------------------------------------------------- */
+  --surface: #f4f5f9;
+  --surface-raised: #f7f8fc;
+  --surface-sunken: #edeff6;
+  --surface-hover: #eff1f8;
+
+  /* ---- Text ------------------------------------------------------- */
+  --text: #1a1d29;
+  --text-secondary: #5a6076;
+  --text-muted: #656c80;
+
+  /* ---- Borders ---------------------------------------------------- */
+  --border: #e3e6ef;
+  --border-strong: #cdd2e1;
+  --divider: #eaecf3;
+
+  /* ---- Status triples ---------------------------------------------
+     Foreground, tinted surface, outline. One definition per status, so
+     Alert, Badge, Stat and Timeline cannot drift apart. The tint and
+     border keep the hue so a pill still reads green or amber at a
+     glance; only the foreground is darkened enough to clear AA against
+     its own tint (Design-System §2.6). */
+  --status-success: oklch(0.527 0.154 150.069); /* #008236 */
+  --status-success-surface: oklch(0.982 0.018 155.826); /* #f0fdf4 */
   --status-success-border: oklch(0.723 0.219 149.579 / 50%);
 
-  --status-warning: oklch(0.554 0.135 66.442);
-  --status-warning-surface: oklch(0.987 0.026 102.212);
+  --status-warning: oklch(0.554 0.135 66.442); /* #a65f00 */
+  --status-warning-surface: oklch(0.987 0.026 102.212); /* #fefce8 */
   --status-warning-border: oklch(0.795 0.184 86.047 / 50%);
 
-  --status-info: oklch(0.488 0.243 264.376);
-  --status-info-surface: oklch(0.97 0.014 254.604);
+  --status-info: oklch(0.488 0.243 264.376); /* #1447e6 */
+  --status-info-surface: oklch(0.97 0.014 254.604); /* #eff6ff */
   --status-info-border: oklch(0.623 0.214 259.815 / 50%);
 
-  /* Danger reuses the destructive fill, so there is one red in the system. */
+  /* ---- Destructive: three slots -----------------------------------
+     --destructive is the TEXT role (form errors, danger menu items).
+     --destructive-fill is the filled button/badge surface.
+     They are separate tokens because no single red clears 4.5:1 both as
+     text on a dark page and as a fill under white text: the dark text
+     red measures 2.89:1 under white. See Design-System §2.7.
+
+     Measured: 4.97:1 as text on the danger surface (was 4.36:1 — the
+     old oklch(0.577 0.245 27.325) failed AA), 6.26:1 as white-on-fill. */
+  --destructive: oklch(0.55 0.22 27); /* #d40c1a */
+  --destructive-fill: #b8243c;
+  --destructive-foreground: #ffffff;
+  /* --status-danger aliases the text role, so there is one red. */
   --status-danger: var(--destructive);
-  --status-danger-surface: oklch(0.971 0.013 17.38);
+  --status-danger-surface: oklch(0.971 0.013 17.38); /* #fef2f2 */
   --status-danger-border: oklch(0.637 0.237 25.331 / 50%);
 
-  /* Motion. Durations and curves are referenced by the primitives instead of
-     hard-coded numbers, so timing stays consistent and is tunable in one place. */
+  /* ---- Overlay and charts ----------------------------------------- */
+  --overlay: rgba(12, 14, 22, 0.45);
+  --chart-1: var(--accent);
+  --chart-2: #2fbf71;
+  --chart-3: #f5a524;
+  --chart-4: #3b9ef5;
+  --chart-5: #ef4b6b;
+
+  /* ---- Elevation --------------------------------------------------
+     A single directional shadow plus a 1px hairline. Level 1 = cards,
+     tiles, sidebar, topbar. Level 2 = floating layers only. */
+  --shadow-raised-sm: 0 1px 2px rgba(16, 18, 28, 0.05);
+  --shadow-raised: 0 1px 2px rgba(16, 18, 28, 0.04), 0 4px 12px rgba(16, 18, 28, 0.05);
+  --shadow-raised-lg: 0 2px 4px rgba(16, 18, 28, 0.05), 0 8px 24px rgba(16, 18, 28, 0.08);
+  --shadow-inset: inset 0 1px 2px rgba(16, 18, 28, 0.06);
+  --shadow-pressed: inset 0 1px 2px rgba(16, 18, 28, 0.1);
+  --shadow-float: 0 8px 24px rgba(16, 18, 28, 0.14);
+  --shadow-float-lg: 0 16px 48px rgba(16, 18, 28, 0.22);
+  /* The only coloured shadow, and it belongs to the primary button. */
+  --shadow-accent: 0 1px 2px rgba(110, 76, 224, 0.2), 0 4px 12px rgba(110, 76, 224, 0.22);
+
+  /* ---- Radius -----------------------------------------------------
+     Nested elements take a smaller radius than their parent. */
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-sm: 6px;
+  --radius-pill: 999px;
+
+  /* ---- Density ----------------------------------------------------
+     Retune a project's density from here. The primitives still use
+     Tailwind's own control scale; wiring them to these values is a
+     later phase, kept out so this mapping stays reviewable. */
+  --control-height: 44px;
+  --control-height-sm: 36px;
+  --control-height-lg: 52px;
+  --table-row-height: 40px;
+  --card-padding: 16px;
+  --card-padding-lg: 24px;
+  --field-gap: 20px;
+  --stat-tile-height: 104px;
+  --topbar-height: 64px;
+  --sidebar-width: 240px;
+  --sidebar-width-collapsed: 72px;
+  --content-max: 1440px;
+  --grid-gutter: 16px;
+
+  /* ---- Motion ----------------------------------------------------- */
+  --dur-press: 100ms;
   --dur-fast: 150ms;
   --dur-base: 200ms;
   --dur-theme: 250ms;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-in: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ---- Typography -------------------------------------------------
+     System stack only. The CSP sets font-src 'self', so a remote font is
+     not an option, and the starter must run offline. A project that
+     wants a custom face self-hosts it in web/public/ and names it here
+     first in the list. */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+
+  color-scheme: light;
+
+  /* ---- shadcn/ui compatibility mapping ----------------------------
+     The 45 primitives were written against these names. Mapping them
+     onto this palette re-themes every one of them at once, with no
+     primitive edit. See Design-System §2.9. */
+  --background: var(--surface);
+  --foreground: var(--text);
+  --card: var(--surface-raised);
+  --card-foreground: var(--text);
+  --popover: var(--surface-raised);
+  --popover-foreground: var(--text);
+  --primary: var(--accent-fill);
+  --primary-foreground: var(--on-accent);
+  --secondary: var(--surface-sunken);
+  --secondary-foreground: var(--text-secondary);
+  --muted: var(--surface-sunken);
+  --muted-foreground: var(--text-muted);
+  --input: var(--border-strong);
+  --ring: var(--accent);
+  --radius: var(--radius-control);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  /* ---- Brand, dark half — see the brand block in :root ------------ */
+  --accent: #8b6fff;
+  --accent-text: #a78bff;
+  --accent-fill: #6e4ce0;
+  --accent-hover: #5f3fd0;
+  --accent-active: #5236b8;
+  --accent-subtle: rgba(139, 111, 255, 0.16);
+  --accent-border: rgba(139, 111, 255, 0.36);
+  --on-accent: #ffffff;
+  /* ===================== end of brand block ======================= */
 
-  --status-success: oklch(0.792 0.209 151.711);
-  --status-success-surface: oklch(0.266 0.065 152.934 / 40%);
+  --surface: #161822;
+  --surface-raised: #1b1e2b;
+  --surface-sunken: #11131c;
+  --surface-hover: #212534;
+
+  --text: #eef0f7;
+  --text-secondary: #a8afc4;
+  --text-muted: #949cb4;
+
+  --border: #2a2e3f;
+  --border-strong: #3a3f55;
+  --divider: #232636;
+
+  --status-success: oklch(0.792 0.209 151.711); /* #05df72 */
+  --status-success-surface: oklch(0.266 0.065 152.934 / 40%); /* #032e15 */
   --status-success-border: oklch(0.723 0.219 149.579 / 60%);
 
-  --status-warning: oklch(0.852 0.199 91.936);
-  --status-warning-surface: oklch(0.286 0.066 53.813 / 40%);
+  --status-warning: oklch(0.852 0.199 91.936); /* #fdc700 */
+  --status-warning-surface: oklch(0.286 0.066 53.813 / 40%); /* #432004 */
   --status-warning-border: oklch(0.795 0.184 86.047 / 60%);
 
-  --status-info: oklch(0.707 0.165 254.624);
-  --status-info-surface: oklch(0.282 0.091 267.935 / 40%);
+  --status-info: oklch(0.707 0.165 254.624); /* #51a2ff */
+  --status-info-surface: oklch(0.282 0.091 267.935 / 40%); /* #162456 */
   --status-info-border: oklch(0.623 0.214 259.815 / 60%);
 
+  /* A dark theme needs a LIGHTER text red and a DARKER fill red. The
+     text value is unchanged from before (it passes at 6.11:1); the fill
+     is new, because white on the text red measures only 2.89:1. */
+  --destructive: oklch(0.704 0.191 22.216); /* #ff6467 */
+  --destructive-fill: #9e1f34;
+  --destructive-foreground: #ffffff;
   --status-danger: var(--destructive);
-  --status-danger-surface: oklch(0.258 0.092 26.042 / 40%);
+  --status-danger-surface: oklch(0.258 0.092 26.042 / 40%); /* #460809 */
   --status-danger-border: oklch(0.637 0.237 25.331 / 60%);
+
+  --overlay: rgba(0, 0, 0, 0.6);
+
+  --shadow-raised-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.28);
+  --shadow-raised-lg: 0 2px 4px rgba(0, 0, 0, 0.34), 0 8px 24px rgba(0, 0, 0, 0.38);
+  --shadow-inset: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-pressed: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-float-lg: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --shadow-accent: 0 1px 2px rgba(110, 76, 224, 0.3), 0 4px 12px rgba(110, 76, 224, 0.28);
+
+  color-scheme: dark;
 }
 
+/*
+ * Tailwind mapping. `@theme inline` keeps the var() references live, so a
+ * class like `bg-surface-raised` resolves through the custom property and
+ * follows the .dark override automatically.
+ *
+ * EVERY token above must appear here or its utility emits no CSS.
+ */
 @theme inline {
+  /* ---- shadcn/ui names — the compatibility layer ------------------- */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -108,15 +273,50 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  /* Status utilities: text-status-success, bg-status-success-surface,
+  /* shadcn's `accent` slot means "subtle hover surface", and that is
+     exactly what its 13 existing usages in this repo mean: hover:bg-accent
+     on ghost buttons, menu items, toggles and nav links. Binding it to the
+     brand hue would paint every hovered menu row solid violet. So the slot
+     stays a hover surface; the brand's filled role is `accent-fill`, its
+     text role is `accent-text`, and the raw decorative hue is
+     `accent-decor` (the focus ring). See Design-System §2.9. */
+  --color-accent: var(--surface-hover);
+  --color-accent-foreground: var(--text);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-fill: var(--destructive-fill);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+
+  /* ---- Brand roles, so components can say what they mean ---------- */
+  --color-accent-text: var(--accent-text);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-active: var(--accent-active);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-border: var(--accent-border);
+  --color-on-accent: var(--on-accent);
+  /* The raw decorative hue, for dots, rules and tints that need the brand
+     colour itself rather than a fill or a text role. */
+  --color-accent-decor: var(--accent);
+
+  /* ---- Surfaces, text, borders ------------------------------------ */
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-hover: var(--surface-hover);
+  --color-text: var(--text);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-border-strong: var(--border-strong);
+  --color-divider: var(--divider);
+  --color-overlay: var(--overlay);
+
+  /* ---- Status triples ---------------------------------------------
+     text-status-success, bg-status-success-surface,
      border-status-success-border (and the warning/info/danger siblings). */
   --color-status-success: var(--status-success);
   --color-status-success-surface: var(--status-success-surface);
@@ -131,19 +331,91 @@
   --color-status-danger-surface: var(--status-danger-surface);
   --color-status-danger-border: var(--status-danger-border);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* ---- Radius -----------------------------------------------------
+     The shadcn scale is re-pointed, so existing primitives pick up the
+     system's radii with no source edit: a card's `rounded-xl` becomes
+     14px, a control's `rounded-md` becomes 10px. */
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-card);
+  --radius-xl: var(--radius-card);
+  --radius-pill: var(--radius-pill);
+
+  /* ---- Elevation --------------------------------------------------
+     Re-pointed the same way: a card written with `shadow-sm` gains the
+     raised elevation, a dropdown's `shadow-md` becomes the float level,
+     a dialog's `shadow-lg` the large float. */
+  --shadow-xs: var(--shadow-raised-sm);
+  --shadow-sm: var(--shadow-raised);
+  --shadow-md: var(--shadow-float);
+  --shadow-lg: var(--shadow-float-lg);
+  --shadow-raised-sm: var(--shadow-raised-sm);
+  --shadow-raised: var(--shadow-raised);
+  --shadow-raised-lg: var(--shadow-raised-lg);
+  --shadow-inset: var(--shadow-inset);
+  --shadow-pressed: var(--shadow-pressed);
+  --shadow-float: var(--shadow-float);
+  --shadow-float-lg: var(--shadow-float-lg);
+  --shadow-accent: var(--shadow-accent);
+
+  /* ---- Typography -------------------------------------------------
+     The body is 14/22 — this is a data-dense console. `text-body` is the
+     default; the primitives' own text-sm/text-xs land on the same sizes. */
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --text-display: 32px;
+  --text-display--line-height: 40px;
+  --text-display--font-weight: 800;
+  --text-display--letter-spacing: -0.02em;
+  --text-h1: 28px;
+  --text-h1--line-height: 36px;
+  --text-h1--font-weight: 700;
+  --text-h1--letter-spacing: -0.02em;
+  --text-h2: 22px;
+  --text-h2--line-height: 30px;
+  --text-h2--font-weight: 700;
+  --text-h2--letter-spacing: -0.01em;
+  --text-h3: 18px;
+  --text-h3--line-height: 26px;
+  --text-h3--font-weight: 600;
+  --text-h4: 16px;
+  --text-h4--line-height: 24px;
+  --text-h4--font-weight: 600;
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 26px;
+  --text-body: 14px;
+  --text-body--line-height: 22px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-caption--font-weight: 500;
+  --text-caption--letter-spacing: 0.01em;
+  --text-micro: 11px;
+  --text-micro--line-height: 16px;
+  --text-micro--font-weight: 600;
+  --text-micro--letter-spacing: 0.06em;
+  --text-stat: 28px;
+  --text-stat--line-height: 32px;
+  --text-stat--font-weight: 700;
+  --text-stat--letter-spacing: -0.02em;
+
+  /* max-w-content */
+  --container-content: var(--content-max);
 
   /* Override Tailwind's default curves so `ease-out`/`ease-in` match the
      system, and expose the in-out curve as a plain variable. The bare
      `transition-*` utilities then inherit the system's default timing. */
   --default-transition-duration: var(--dur-fast);
   --default-transition-timing-function: var(--ease-out);
-  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
-  --ease-in: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: var(--ease-out);
+  --ease-in: var(--ease-in);
+  --ease-inout: var(--ease-inout);
 
   /* Accordion open/close, driven by Radix's measured content height. */
   --animate-accordion-down: accordion-down var(--dur-base) var(--ease-out);
@@ -173,17 +445,36 @@
   /* Native controls and scrollbars follow the app's theme, not the OS. */
   html {
     color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   html.dark {
     color-scheme: dark;
   }
   body {
     @apply bg-background text-foreground;
-    /* Only the theme switch animates colour; applying this to * would make
-       scrolling laggy. */
+    font-family: var(--font-sans);
+    /* 14/22 is the system's base. rem stays 16px, so spacing utilities
+       are unaffected; only unstyled text gets denser. */
+    font-size: 14px;
+    line-height: 22px;
+    /* Only the theme switch animates colour; applying this to * would
+       make scrolling laggy. */
     transition:
       background-color var(--dur-theme) var(--ease-out),
       color var(--dur-theme) var(--ease-out);
+  }
+
+  /* One focus treatment for the whole app. Never `outline: none` without
+     a replacement. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Tabular figures wherever numbers are compared down a column. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 }
 
