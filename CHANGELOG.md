@@ -6,19 +6,21 @@ the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-
-- PostgreSQL support: `DB_DRIVER=postgres` with `DATABASE_URL` is a
-  real, tested driver path instead of a documented manual edit.
-
 ## [0.1.0] — 2026-11-21
 
-First tagged release: the starter as it has been used since October.
+First tagged release.
 
 ### Added
 
 - Go backend: chi router, GORM, SQLite (pure Go, no CGO), structured
   logging with request IDs, embedded SQL migrations, graceful shutdown.
+- PostgreSQL support: the driver (pgx) is compiled into the binary, so
+  `DB_DRIVER=postgres` with `DATABASE_URL` switches dialect with no
+  rebuild, using per-dialect migrations under
+  `internal/database/migrations/{sqlite,postgres}/`.
+- `TestPostgresIntegration`, gated on `POSTGRES_TEST_DSN`, which runs the
+  real migrations and the users/sessions services against a real server.
+- Docker Compose example for PostgreSQL in `docs/deployment.md`.
 - Authentication and authorization: DB-backed sessions (hashed tokens,
   rolling expiry, revocation), login/register/logout, change-password
   with global sign-out, `user`/`admin` roles, last-admin and
@@ -35,6 +37,13 @@ First tagged release: the starter as it has been used since October.
   Playwright E2E (36 specs).
 - Deployment: three-stage Dockerfile producing a `scratch` image,
   docker-compose with healthcheck, CI workflow.
+
+### Changed
+
+- Timestamps are scanned in UTC on PostgreSQL, so API responses do not
+  depend on the host's time zone.
+- Case-insensitive email uniqueness on PostgreSQL uses a unique index on
+  `LOWER(email)` — no `citext` extension required.
 
 ### Fixed
 
