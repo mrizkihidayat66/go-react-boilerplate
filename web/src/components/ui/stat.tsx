@@ -36,7 +36,12 @@ function Stat({
       {(delta !== undefined || hint) && (
         <div className="mt-1 flex items-center gap-1.5 text-xs">
           {delta !== undefined && (
-            <span className={cn('inline-flex items-center gap-0.5 font-medium', positive ? 'text-green-600 dark:text-green-400' : 'text-destructive')}>
+            <span
+              className={cn(
+                'inline-flex items-center gap-0.5 font-medium',
+                positive ? 'text-status-success' : 'text-status-danger',
+              )}
+            >
               <DeltaIcon className="size-3.5" />
               {positive ? '+' : ''}
               {delta}%

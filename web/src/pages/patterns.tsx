@@ -231,7 +231,7 @@ function ChainReactionDemo() {
           </div>
           <div className="flex justify-between">
             <span className="text-muted-foreground">Discount ({(discountRate * 100).toFixed(0)}%)</span>
-            <span className={discount > 0 ? 'text-emerald-600' : ''}>-{money(discount)}</span>
+            <span className={discount > 0 ? 'text-status-success' : ''}>-{money(discount)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-muted-foreground">Tax (11%)</span>
@@ -345,8 +345,8 @@ const statCard = cva('rounded-lg border p-4', {
   variants: {
     tone: {
       neutral: 'bg-background',
-      positive: 'border-emerald-500/40 bg-emerald-500/10',
-      warning: 'border-amber-500/40 bg-amber-500/10',
+      positive: 'border-status-success-border bg-status-success-surface',
+      warning: 'border-status-warning-border bg-status-warning-surface',
     },
     size: {
       sm: 'text-sm',

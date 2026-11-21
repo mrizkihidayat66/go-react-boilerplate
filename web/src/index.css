@@ -1,6 +1,12 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Dark mode follows a class on <html>, not the OS. The app sets that class in
+   web/public/theme-init.js (before first paint) and web/src/lib/use-theme.ts.
+   Without this, Tailwind v4 compiles `dark:` to `prefers-color-scheme`, so the
+   toggle and the OS disagree and the wrong rule wins. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Design tokens. The OKLCH palette and semantic mappings follow the
    shadcn/ui conventions so generated components drop in unchanged. */
 :root {
@@ -24,6 +30,31 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
+
+  /* Status triples: text, tinted surface and outline. One definition per
+     status, so Alert, Badge, Stat and Timeline cannot drift apart. */
+  --status-success: oklch(0.527 0.154 150.069);
+  --status-success-surface: oklch(0.982 0.018 155.826);
+  --status-success-border: oklch(0.723 0.219 149.579 / 50%);
+
+  --status-warning: oklch(0.554 0.135 66.442);
+  --status-warning-surface: oklch(0.987 0.026 102.212);
+  --status-warning-border: oklch(0.795 0.184 86.047 / 50%);
+
+  --status-info: oklch(0.488 0.243 264.376);
+  --status-info-surface: oklch(0.97 0.014 254.604);
+  --status-info-border: oklch(0.623 0.214 259.815 / 50%);
+
+  /* Danger reuses the destructive fill, so there is one red in the system. */
+  --status-danger: var(--destructive);
+  --status-danger-surface: oklch(0.971 0.013 17.38);
+  --status-danger-border: oklch(0.637 0.237 25.331 / 50%);
+
+  /* Motion. Durations and curves are referenced by the primitives instead of
+     hard-coded numbers, so timing stays consistent and is tunable in one place. */
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-theme: 250ms;
 }
 
 .dark {
@@ -46,6 +77,22 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
+
+  --status-success: oklch(0.792 0.209 151.711);
+  --status-success-surface: oklch(0.266 0.065 152.934 / 40%);
+  --status-success-border: oklch(0.723 0.219 149.579 / 60%);
+
+  --status-warning: oklch(0.852 0.199 91.936);
+  --status-warning-surface: oklch(0.286 0.066 53.813 / 40%);
+  --status-warning-border: oklch(0.795 0.184 86.047 / 60%);
+
+  --status-info: oklch(0.707 0.165 254.624);
+  --status-info-surface: oklch(0.282 0.091 267.935 / 40%);
+  --status-info-border: oklch(0.623 0.214 259.815 / 60%);
+
+  --status-danger: var(--destructive);
+  --status-danger-surface: oklch(0.258 0.092 26.042 / 40%);
+  --status-danger-border: oklch(0.637 0.237 25.331 / 60%);
 }
 
 @theme inline {
@@ -68,14 +115,39 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+
+  /* Status utilities: text-status-success, bg-status-success-surface,
+     border-status-success-border (and the warning/info/danger siblings). */
+  --color-status-success: var(--status-success);
+  --color-status-success-surface: var(--status-success-surface);
+  --color-status-success-border: var(--status-success-border);
+  --color-status-warning: var(--status-warning);
+  --color-status-warning-surface: var(--status-warning-surface);
+  --color-status-warning-border: var(--status-warning-border);
+  --color-status-info: var(--status-info);
+  --color-status-info-surface: var(--status-info-surface);
+  --color-status-info-border: var(--status-info-border);
+  --color-status-danger: var(--status-danger);
+  --color-status-danger-surface: var(--status-danger-surface);
+  --color-status-danger-border: var(--status-danger-border);
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
+  /* Override Tailwind's default curves so `ease-out`/`ease-in` match the
+     system, and expose the in-out curve as a plain variable. The bare
+     `transition-*` utilities then inherit the system's default timing. */
+  --default-transition-duration: var(--dur-fast);
+  --default-transition-timing-function: var(--ease-out);
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-in: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
+
   /* Accordion open/close, driven by Radix's measured content height. */
-  --animate-accordion-down: accordion-down 0.2s ease-out;
-  --animate-accordion-up: accordion-up 0.2s ease-out;
+  --animate-accordion-down: accordion-down var(--dur-base) var(--ease-out);
+  --animate-accordion-up: accordion-up var(--dur-base) var(--ease-out);
   @keyframes accordion-down {
     from {
       height: 0;
@@ -98,7 +170,38 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Native controls and scrollbars follow the app's theme, not the OS. */
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
   body {
     @apply bg-background text-foreground;
+    /* Only the theme switch animates colour; applying this to * would make
+       scrolling laggy. */
+    transition:
+      background-color var(--dur-theme) var(--ease-out),
+      color var(--dur-theme) var(--ease-out);
+  }
+}
+
+/* ---- Reduced motion ------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* The skeleton stops pulsing but keeps its background, so the loading
+     state is still communicated. */
+  .animate-pulse {
+    animation: none !important;
   }
 }

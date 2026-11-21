@@ -12,7 +12,9 @@ const badgeVariants = cva(
         secondary: 'border-transparent bg-secondary text-secondary-foreground',
         destructive: 'border-transparent bg-destructive text-destructive-foreground',
         outline: 'text-foreground',
-        success: 'border-transparent bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
+        success: 'border-status-success-border bg-status-success-surface text-status-success',
+        warning: 'border-status-warning-border bg-status-warning-surface text-status-warning',
+        info: 'border-status-info-border bg-status-info-surface text-status-info',
       },
     },
     defaultVariants: {

@@ -481,6 +481,14 @@ export function ComponentsPage() {
               <CheckCircle2 />
               Active
             </Badge>
+            <Badge variant="warning">
+              <AlertTriangle />
+              Pending
+            </Badge>
+            <Badge variant="info">
+              <Info />
+              New
+            </Badge>
             <Badge variant="destructive">Disabled</Badge>
           </Row>
         </Section>
@@ -507,6 +515,13 @@ export function ComponentsPage() {
               <div>
                 <AlertTitle>Check your input</AlertTitle>
                 <AlertDescription>Some fields look incomplete — review them before continuing.</AlertDescription>
+              </div>
+            </Alert>
+            <Alert variant="info">
+              <Info className="size-4" />
+              <div>
+                <AlertTitle>New version available</AlertTitle>
+                <AlertDescription>Reload to pick up the latest release.</AlertDescription>
               </div>
             </Alert>
             <Alert variant="destructive">
@@ -1142,6 +1157,15 @@ export function ComponentsPage() {
                 <TimelineItem variant="primary">
                   <TimelineTitle>Grace Hopper joined</TimelineTitle>
                   <TimelineTime>Yesterday at 16:02</TimelineTime>
+                </TimelineItem>
+                <TimelineItem variant="warning" icon={<AlertTriangle />}>
+                  <TimelineTitle>Certificate expiring</TimelineTitle>
+                  <TimelineTime>Yesterday at 08:00</TimelineTime>
+                  <TimelineDescription>Renew within 14 days to avoid downtime.</TimelineDescription>
+                </TimelineItem>
+                <TimelineItem variant="info" icon={<Info />}>
+                  <TimelineTitle>Version 1.4.1 available</TimelineTitle>
+                  <TimelineTime>2 days ago</TimelineTime>
                 </TimelineItem>
                 <TimelineItem variant="destructive" icon={<AlertCircle />}>
                   <TimelineTitle>Failed login attempt</TimelineTitle>
