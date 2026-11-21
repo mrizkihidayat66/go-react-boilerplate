@@ -10,6 +10,7 @@ import { FormField } from '@/design-system/patterns/form-field'
 import { Button } from '@/design-system/primitives/button'
 import { Input } from '@/design-system/primitives/input'
 import { AuthShell } from '@/design-system/shell/auth-shell'
+import { applyFieldErrors } from '@/lib/form-errors'
 import { ApiError } from '@/lib/http'
 import { useDocumentTitle } from '@/lib/use-document-title'
 
@@ -23,6 +24,8 @@ const registerSchema = z.object({
 })
 
 type RegisterForm = z.infer<typeof registerSchema>
+
+const REGISTER_FIELDS = ['name', 'email', 'password'] as const
 
 export function RegisterPage() {
   useDocumentTitle('Register')
@@ -39,9 +42,7 @@ export function RegisterPage() {
     onSuccess: () => navigate('/', { replace: true }),
     onError: (err) => {
       if (err instanceof ApiError && err.isValidation) {
-        for (const [field, messages] of Object.entries(err.fieldErrors ?? {})) {
-          form.setError(field as keyof RegisterForm, { message: messages[0] })
-        }
+        applyFieldErrors(err.fieldErrors, REGISTER_FIELDS, form.setError)
       } else if (err instanceof ApiError && err.status === 409) {
         form.setError('email', { message: 'This email is already taken.' })
       } else {

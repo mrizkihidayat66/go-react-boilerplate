@@ -11,6 +11,7 @@ import { PageHeader } from '@/design-system/patterns/page-header'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/design-system/primitives/card'
 import { Input } from '@/design-system/primitives/input'
 import { Label } from '@/design-system/primitives/label'
+import { applyFieldErrors } from '@/lib/form-errors'
 import { api, ApiError } from '@/lib/http'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { formatDate } from '@/lib/utils'
@@ -21,6 +22,9 @@ const changePasswordSchema = z.object({
 })
 
 type ChangePasswordForm = z.infer<typeof changePasswordSchema>
+
+/** The fields this form can render an inline error for. */
+const PASSWORD_FIELDS = ['current_password', 'new_password'] as const
 
 export function ProfilePage() {
   useDocumentTitle('Profile')
@@ -45,9 +49,10 @@ export function ProfilePage() {
     },
     onError: (err) => {
       if (err instanceof ApiError && err.isValidation) {
-        for (const [field, messages] of Object.entries(err.fieldErrors ?? {})) {
-          form.setError(field as keyof ChangePasswordForm, { message: messages[0] })
-        }
+        // Server keys are matched onto the fields this form renders, so a
+        // legacy lowercased key (`newpassword`) still lands on the right
+        // input; anything unmatched becomes a toast, never silence.
+        applyFieldErrors(err.fieldErrors, PASSWORD_FIELDS, form.setError)
       } else {
         toast.error(err instanceof ApiError ? err.message : 'Something went wrong.')
       }
