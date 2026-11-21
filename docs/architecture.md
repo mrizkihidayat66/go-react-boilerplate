@@ -166,14 +166,42 @@ web/src/
     primitives/               one component, one job (45 files)
     patterns/                 fixed compositions of primitives
     shell/                    AppShell, AuthShell, ErrorBoundary
-  pages/                      one file per route — owns the wiring
+  features/
+    users/                    the reference feature — see below
+      api.ts                  typed endpoint calls; the only wire-format code
+      queries.ts              query keys, hooks, invalidation, error toasts
+      schemas.ts              zod form contract + mode-aware resolver
+      components/             UserFormDialog, UserColumns
+      UsersPage.tsx           the route's page: UI state + composition
+  pages/                      simple routes that own nothing else
   lib/
     http.ts                   transport: request(), ApiError, FieldErrors
-    api-types.ts              shared response shapes (User, UserPage)
     utils.ts                  cn(), formatDate()
     use-theme.ts              .dark class on <html>
     use-document-title.ts     per-route <title>
 ```
+
+**A feature folder is the unit of wiring.** Everything that knows about
+"users" as a domain lives under `features/users/`, split by
+responsibility:
+
+| File | Holds | Must not hold |
+|---|---|---|
+| `api.ts` | the response types, request bodies, URL and search-param building, one function per endpoint | React, TanStack Query |
+| `queries.ts` | the query-key factory, `useUsersQuery` / `useCreateUser` / `useUpdateUser` / `useDeleteUser`, all invalidation, all `ApiError` → toast mapping | JSX, form state |
+| `schemas.ts` | the zod schema, its inferred type, the mode-aware resolver | React, fetch |
+| `components/` | presentational pieces — props in, callbacks out | `useQuery`, routes |
+| `UsersPage.tsx` | UI state (filters, debounced search, which dialog is open) and composition of the patterns | fetching, error shapes |
+
+The page never imports `lib/http.ts`, never names a query key and never
+inspects an `ApiError`; it calls hooks and renders. A component never
+fetches; it takes data and callbacks. That split is what makes the
+folder copyable — replace the endpoint paths and the domain words and
+the shape still holds.
+
+`web/src/pages/` is now only for routes that own nothing but their own
+state: `dashboard`, `profile`, `login`, `register`, `not-found`, and the
+`components` / `patterns` showcases.
 
 **Primitives vs patterns.** A primitive is a single component with a
 single job and no app knowledge — `Button`, `Table`, `Dialog`. A
@@ -188,13 +216,13 @@ reference for what UI building blocks exist and how to add one. The
 tokens behind them are the contract in
 [Design-System.md](Design-System.md).
 
-**`lib/http.ts` vs `lib/api-types.ts`.** `http.ts` is pure transport: a
+**`lib/http.ts` vs a feature's `api.ts`.** `http.ts` is pure transport: a
 fetch wrapper, cookie-based CSRF, and `ApiError` with `.fieldErrors`. It
 knows nothing about users. Response shapes are data, not transport, so
-they sit in `api-types.ts`. When a feature folder lands
-(`features/users/`, a later phase) `User` and `UserPage` move into
-`features/users/api.ts`; keeping them out of `http.ts` now means that
-move touches no infrastructure.
+they belong to the domain that owns them — `User` and `UserPage` live in
+`features/users/api.ts`. Code outside the feature that needs the type
+(the auth context, for instance) imports it from there; nothing
+re-exports a second copy.
 
 The error boundary lives in `design-system/shell/` because it is
 app-level UI: it renders a full-page recovery screen built from the
@@ -212,9 +240,9 @@ Conventions:
   in the same place.
 - **Transport and types are separate files.** `lib/http.ts` is the
   fetch wrapper, cookie-based CSRF and `ApiError` with `.fieldErrors`;
-  `lib/api-types.ts` holds the response shapes. Adding an endpoint =
-  adding a typed call on `api` plus a type in `api-types.ts` (or, from
-  the feature phase on, in the feature's `api.ts`).
+  a feature's `api.ts` holds the response shapes and one typed call per
+  endpoint. Adding an endpoint = a function in `api.ts` plus a hook in
+  `queries.ts` — nothing else changes.
 - **Dark mode via a `.dark` class** on `<html>`: `public/theme-init.js`
   applies the persisted/system choice before first paint (external
   file, so the production CSP allows it); `lib/use-theme.ts` keeps
@@ -263,14 +291,27 @@ Say you add `projects`. The path, end to end:
 3. `internal/services/projects.go` — queries + rules + domain errors.
 4. `internal/httpapi/handlers_projects.go` — DTOs + handlers; register
    routes in `router.go`.
-5. `web/src/lib/api-types.ts` — response shapes. `lib/http.ts` already
-   gives you `api.get` / `post` / `put` / `delete`.
-6. `web/src/pages/projects.tsx` — the page; add it to the router.
-7. Tests: service test (hermetic in-memory DB), router test if the
-   HTTP shape is interesting, E2E for the user journey.
+5. `web/src/features/projects/api.ts` — response types and one typed
+   call per endpoint. `lib/http.ts` already gives you `api.get` /
+   `post` / `put` / `delete`; build the URLs and search params here.
+6. `web/src/features/projects/queries.ts` — a query-key factory, one
+   `useQuery` per read and one `useMutation` per write, with every
+   invalidation and error toast. Components import these, never `api.ts`.
+7. `web/src/features/projects/schemas.ts` — the zod form contract, if
+   the feature has a form.
+8. `web/src/features/projects/components/` — the presentational pieces
+   (form dialog, table or columns). Props in, callbacks out, no queries.
+9. `web/src/features/projects/ProjectsPage.tsx` — UI state plus
+   composition of `PageHeader` / `DataTable` / `PaginationBar` and the
+   dialogs. Keep it to wiring; it should read in a minute.
+10. Add the route in `main.tsx` (lazy-load it if it is heavy), then
+    tests: service test (hermetic in-memory DB), router test if the
+    HTTP shape is interesting, E2E for the user journey.
 
-The user feature in this repo is the reference implementation of every
-one of those steps.
+`web/src/features/users/` is the reference implementation of every one
+of those steps — copy its structure, then swap the domain. Do not copy
+its behaviour blindly: the self-lockout guards and the last-admin error
+handling are specific to users.
 
 ## Dependency notes
 

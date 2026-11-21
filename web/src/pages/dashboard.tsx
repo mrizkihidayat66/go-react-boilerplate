@@ -1,11 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
-
 import { useAuth } from '@/auth/auth-context'
 import { PageHeader } from '@/design-system/patterns/page-header'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/design-system/primitives/card'
 import { Skeleton } from '@/design-system/primitives/skeleton'
-import type { UserPage } from '@/lib/api-types'
-import { api } from '@/lib/http'
+import { useRecentUsersQuery } from '@/features/users/queries'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { formatDate } from '@/lib/utils'
 
@@ -17,11 +14,7 @@ export function DashboardPage() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
 
-  const recent = useQuery({
-    queryKey: ['users', 'recent'],
-    queryFn: () => api.get<UserPage>('/api/v1/users?per_page=5'),
-    enabled: isAdmin,
-  })
+  const recent = useRecentUsersQuery(isAdmin)
 
   return (
     <div className="space-y-6">

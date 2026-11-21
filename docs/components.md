@@ -8,9 +8,15 @@ The frontend separates **UI** from **wiring**, in three layers:
 | Patterns | `web/src/design-system/patterns/` | A fixed composition of primitives for a job that repeats across pages — a page header, a paginated table, a stat tile, a confirm dialog. Still no data fetching. |
 | Shell | `web/src/design-system/shell/` | The frames routes live inside — the authenticated `AppShell`, the centred `AuthShell`, and the app-level `ErrorBoundary`. |
 
-A page (`web/src/pages/*.tsx`) owns the wiring: queries, mutations,
-form state, routing. It imports patterns first, primitives second, and
-reaches for a primitive directly only when no pattern fits.
+A **feature** (`web/src/features/<name>/`) owns the wiring: typed API
+calls, query hooks, form contracts, its own components, and the page
+component itself. `web/src/features/users/` is the reference — copy its
+shape for a new domain. Simple routes that own nothing but their own
+state (`dashboard`, `profile`, `login`) still live as a single file in
+`web/src/pages/`.
+
+A page imports patterns first, primitives second, and reaches for a
+primitive directly only when no pattern fits.
 
 The primitives and patterns are rendered, with their variants and
 states, on the **`/components`** route — the living style guide. Open
@@ -180,8 +186,8 @@ interchangeable:
 | Paging | internal, `pageSize` | external, via the `footer` slot (`PaginationBar`) |
 | Use when | a static or fully-loaded list on a showcase or settings page | a real list page whose query owns `page` / `per_page` |
 
-`pages/users.tsx` is the reference for the **pattern**: the page owns
-the query, passes `rows`, `loading`, `error`, `empty` and a
+`features/users/UsersPage.tsx` is the reference for the **pattern**: the
+page owns the query, passes `rows`, `loading`, `error`, `empty` and a
 `PaginationBar` footer, and the component renders the shell. The
 `/components` showcase exercises the **primitive**.
 

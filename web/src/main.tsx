@@ -18,7 +18,7 @@ import './index.css'
 // table, dialogs and select primitives that the login/dashboard flow
 // never needs. Everything else ships in the main bundle.
 const UsersPage = lazy(() =>
-  import('@/pages/users').then((m) => ({ default: m.UsersPage })),
+  import('@/features/users/UsersPage').then((m) => ({ default: m.UsersPage })),
 )
 const ComponentsPage = lazy(() =>
   import('@/pages/components').then((m) => ({ default: m.ComponentsPage })),
