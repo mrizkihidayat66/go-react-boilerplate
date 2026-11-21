@@ -67,6 +67,25 @@
  * (`.duration-\[var\(--dur-base\)\]`), with a boundary check so `bg-red-500`
  * is not considered present merely because `bg-red-500/50` is.
  *
+ * UNDEFINED CUSTOM PROPERTIES
+ * ---------------------------
+ * The presence check above cannot see inside an arbitrary value. Tailwind
+ * emits a rule for `duration-[var(--dur-bsae)]` whether or not `--dur-bsae`
+ * exists, so a misspelled variable name produces a rule that resolves to
+ * nothing — the same silent failure, one level down. A second pass therefore
+ * collects every `var(--name)` referenced in a class string and requires the
+ * name to have a static definition: a declaration in `web/src/index.css`
+ * (any block) or a `'--name':` key in a TSX inline-style object.
+ *
+ * The built stylesheet is deliberately *not* the source for this: `@theme
+ * inline` substitutes its variables at build time, so a valid `--color-*`
+ * entry never appears in the output as a declaration and would be reported
+ * as undefined.
+ *
+ * A reference with a fallback (`var(--x, 10px)`) is not reported — it has a
+ * value even when the variable is missing. Variables that a component
+ * library sets at runtime are listed in RUNTIME_VARS.
+ *
  * ALLOWLIST
  * ---------
  * Classes that legitimately emit no CSS of their own. Keep this tiny: if it
@@ -101,6 +120,17 @@ const ALLOWLIST = new Map([
   // variants have something to hook onto. They emit no rule themselves.
   ['group', 'marker class for group-* variants; emits no CSS by design'],
   ['peer', 'marker class for peer-* variants; emits no CSS by design'],
+])
+
+/**
+ * Custom properties that a component library sets at runtime (as an inline
+ * style on an element), so they are legitimately absent from the built
+ * stylesheet. Keep this tiny and give every entry a reason.
+ */
+const RUNTIME_VARS = new Map([
+  ['--radix-select-trigger-width', 'set inline by Radix Select on the trigger element'],
+  ['--radix-select-trigger-height', 'set inline by Radix Select on the trigger element'],
+  ['--radix-accordion-content-height', 'set inline by Radix Accordion while it animates'],
 ])
 
 /** Calls whose arguments are a class list. */
@@ -236,6 +266,70 @@ function readTokenLayer() {
     root: propsFromBlock(src, /(^|\n)\s*:root\s*\{/),
     theme: propsFromBlock(src, /(^|\n)\s*@theme\s+inline\s*\{/),
   }
+}
+
+/**
+ * Every custom property that has a static definition somewhere: a
+ * declaration in `web/src/index.css` (in any block — `:root`, `.dark`, or
+ * `@theme inline`) or a `'--name': value` key in a TSX inline-style object.
+ *
+ * This is read from the *source*, not the built stylesheet, on purpose:
+ * `@theme inline` substitutes its variables at build time, so a perfectly
+ * valid `--color-*` entry never appears as a declaration in the output.
+ * Checking the built CSS here would report every one of them as undefined.
+ */
+function readDefinedVars(sourceFiles) {
+  const defined = new Set()
+  try {
+    const css = readFileSync(INDEX_CSS, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const m of css.matchAll(/(--[A-Za-z0-9-]+)\s*:/g)) defined.add(m[1])
+  } catch {
+    // No index.css: nothing is defined there.
+  }
+  for (const file of sourceFiles) {
+    const src = readFileSync(file, 'utf8')
+    // `style={{ '--chart-height': `${h}px` }}` — the key is the definition.
+    for (const m of src.matchAll(/['"](--[A-Za-z0-9-]+)['"]\s*:/g)) defined.add(m[1])
+  }
+  return defined
+}
+
+/**
+ * `var(--name)` references written in `web/src/index.css` itself — the
+ * `@theme inline` mapping block and the `@layer base` rules. A typo there is
+ * just as silent as one in a className, and no class string contains it, so
+ * the className pass never sees it.
+ */
+function varRefsInStylesheet() {
+  let src
+  try {
+    src = readFileSync(INDEX_CSS, 'utf8')
+  } catch {
+    return []
+  }
+  // Line numbers are reported, so strip comments per line rather than
+  // removing them outright (which would shift the count).
+  const out = []
+  src.split('\n').forEach((line, i) => {
+    const code = line.replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const m of code.matchAll(/var\(\s*(--[A-Za-z0-9-]+)\s*(,)?/g)) {
+      if (!m[2]) out.push({ name: m[1], line: i + 1, token: line.trim() })
+    }
+  })
+  return out
+}
+
+/**
+ * Every `var(--name)` reference inside a class string that has no fallback.
+ * `var(--x, 10px)` resolves to 10px when `--x` is missing, so it is not a
+ * defect and is skipped here.
+ */
+function varRefsIn(text) {
+  const out = []
+  for (const m of text.matchAll(/var\(\s*(--[A-Za-z0-9-]+)(\s*,)?/g)) {
+    if (!m[2]) out.push(m[1])
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -587,6 +681,7 @@ function main() {
 
   // 1. Gather every token from every class position.
   const tokens = [] // { token, file, line, column }
+  const varRefs = [] // { name, token, file, line }
   const skipped = [] // { file, line, reason }
   for (const file of sourceFiles) {
     const { strings, skipped: skippedHere } = collectClassStrings(file)
@@ -597,9 +692,30 @@ function main() {
         offset = at + token.length
         const tokenLine = line + (text.slice(0, at).match(/\n/g)?.length ?? 0)
         tokens.push({ token, file: rel(file), line: tokenLine, column })
+        for (const name of varRefsIn(token)) {
+          varRefs.push({ name, token, file: rel(file), line: tokenLine })
+        }
       }
     }
     for (const s of skippedHere) skipped.push({ file: rel(file), line: s.line, reason: s.reason })
+  }
+
+  // 1b. A `var(--x)` whose name is never defined emits a rule that resolves
+  //     to nothing. The class passes the presence check above — the CSS rule
+  //     exists — so this needs its own pass.
+  const definedVars = readDefinedVars(sourceFiles)
+  const undefinedVars = new Map() // name -> { token, locations: [{file,line}] }
+  const allVarRefs = [
+    ...varRefs,
+    ...varRefsInStylesheet().map((r) => ({ ...r, file: rel(INDEX_CSS) })),
+  ]
+  for (const ref of allVarRefs) {
+    if (definedVars.has(ref.name) || RUNTIME_VARS.has(ref.name)) continue
+    if (!undefinedVars.has(ref.name)) undefinedVars.set(ref.name, { token: ref.token, locations: [] })
+    const entry = undefinedVars.get(ref.name)
+    if (!entry.locations.some((l) => l.file === ref.file && l.line === ref.line)) {
+      entry.locations.push({ file: ref.file, line: ref.line })
+    }
   }
 
   // 2. Presence in the build. Two passes: what exists, then the namespace set
@@ -662,9 +778,10 @@ function main() {
 
   const summary =
     `${sourceFiles.length} source files · ${tokens.length} utility tokens ` +
-    `(${present.size} distinct present) · ${cssPaths.map(rel).join(', ')}`
+    `(${present.size} distinct present) · ${allVarRefs.length} var() reference(s) ` +
+    `(${definedVars.size} defined) · ${cssPaths.map(rel).join(', ')}`
 
-  if (findings.size === 0) {
+  if (findings.size === 0 && undefinedVars.size === 0) {
     console.log('check-utilities: OK — every utility class used in web/src emits CSS.')
     console.log(`  ${summary}`)
     if (allowlistedCount > 0) {
@@ -692,22 +809,46 @@ function main() {
   }
 
   const layer = readTokenLayer()
-  const totalLocations = [...findings.values()].reduce((n, f) => n + f.locations.length, 0)
 
-  console.error(
-    `check-utilities: ${findings.size} utility ` +
-      `${findings.size === 1 ? 'class emits' : 'classes emit'} no CSS ` +
-      `(${totalLocations} occurrence${totalLocations === 1 ? '' : 's'})\n`,
-  )
+  if (findings.size > 0) {
+    const totalLocations = [...findings.values()].reduce((n, f) => n + f.locations.length, 0)
+    console.error(
+      `check-utilities: ${findings.size} utility ` +
+        `${findings.size === 1 ? 'class emits' : 'classes emit'} no CSS ` +
+        `(${totalLocations} occurrence${totalLocations === 1 ? '' : 's'})\n`,
+    )
 
-  for (const [token, { locations }] of [...findings].sort(([a], [b]) => a.localeCompare(b))) {
-    console.error(`  ${token}  (${locations.length} occurrence${locations.length === 1 ? '' : 's'})`)
-    for (const loc of locations.slice(0, MAX_LOCATIONS)) console.error(`    ${loc.file}:${loc.line}`)
-    if (locations.length > MAX_LOCATIONS) {
-      console.error(`    ... and ${locations.length - MAX_LOCATIONS} more`)
+    for (const [token, { locations }] of [...findings].sort(([a], [b]) => a.localeCompare(b))) {
+      console.error(`  ${token}  (${locations.length} occurrence${locations.length === 1 ? '' : 's'})`)
+      for (const loc of locations.slice(0, MAX_LOCATIONS)) console.error(`    ${loc.file}:${loc.line}`)
+      if (locations.length > MAX_LOCATIONS) {
+        console.error(`    ... and ${locations.length - MAX_LOCATIONS} more`)
+      }
+      console.error(`    hint: ${hintFor(token, layer)}`)
+      console.error('')
     }
-    console.error(`    hint: ${hintFor(token, layer)}`)
-    console.error('')
+  }
+
+  if (undefinedVars.size > 0) {
+    const totalLocations = [...undefinedVars.values()].reduce((n, f) => n + f.locations.length, 0)
+    console.error(
+      `check-utilities: ${undefinedVars.size} CSS custom ` +
+        `${undefinedVars.size === 1 ? 'property is' : 'properties are'} referenced but never defined ` +
+        `(${totalLocations} occurrence${totalLocations === 1 ? '' : 's'})\n`,
+    )
+    for (const [name, { token, locations }] of [...undefinedVars].sort(([a], [b]) => a.localeCompare(b))) {
+      console.error(`  ${name}  (${locations.length} occurrence${locations.length === 1 ? '' : 's'})`)
+      for (const loc of locations.slice(0, MAX_LOCATIONS)) console.error(`    ${loc.file}:${loc.line}`)
+      if (locations.length > MAX_LOCATIONS) {
+        console.error(`    ... and ${locations.length - MAX_LOCATIONS} more`)
+      }
+      console.error(`    in: ${token}`)
+      console.error(
+        `    hint: \`${name}\` has no definition in web/src/index.css or an inline style,\n` +
+          '          so the rule resolves to nothing. Check the spelling, or declare it.',
+      )
+      console.error('')
+    }
   }
 
   console.error('See docs/components.md ("Utility guard") for what to do.')

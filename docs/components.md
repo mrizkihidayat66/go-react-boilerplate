@@ -308,6 +308,37 @@ Fix it by adding the missing `--color-*` re-export to `@theme inline`, not by
 renaming the class or deleting the usage. If the hint says the token *is*
 mapped, the class is misspelled or the build is stale — rebuild and retry.
 
+### The second failure mode: an undefined custom property
+
+A class can emit a rule and still do nothing, if the variable inside it does
+not exist. Tailwind compiles `duration-[var(--dur-bsae)]` into a real rule
+whether or not `--dur-bsae` is defined — so a misspelled variable name is
+invisible to a check that only looks for the class in the stylesheet.
+
+The guard checks this too:
+
+```
+check-utilities: 1 CSS custom property is referenced but never defined (1 occurrence)
+
+  --dur-bsae  (1 occurrence)
+    web/src/design-system/primitives/dialog.tsx:52
+    in: duration-[var(--dur-bsae)]
+    hint: `--dur-bsae` has no definition in web/src/index.css or an inline style,
+          so the rule resolves to nothing. Check the spelling, or declare it.
+```
+
+A referenced property counts as defined when it is declared in
+`web/src/index.css` (in any block — `:root`, `.dark` or `@theme inline`) or
+when a component sets it inline (`style={{ '--x': ... }}`). The built
+stylesheet is deliberately not the source here: `@theme inline` substitutes
+its variables at build time, so a valid `--color-*` never appears in the
+output as a declaration.
+
+`var(--x, fallback)` is not reported — it has a value even when `--x` is
+missing. Properties a library sets at runtime are listed in `RUNTIME_VARS`
+at the top of the script (currently the two Radix Select trigger
+variables); keep that list as short as the allowlist.
+
 ### What it checks, and what it does not
 
 It parses the source with the TypeScript compiler API, so it only looks at
@@ -317,12 +348,15 @@ the strings inside a `cva()` variant map. A token is reported only when its
 namespace (`text`, `bg`, `border`, …) is one Tailwind actually emitted in
 this build — so stray words such as variant keys are never flagged.
 
-Two blind spots, both reported by the run so they are not silent:
+Blind spots, reported by the run so they are not silent:
 
 - **Computed class strings** (`className={someVariable}`, template literals
   with `${}`) are counted and listed with `--verbose`, never guessed at.
 - **A misspelled namespace** (`bgx-red-500`) is not detected. The guard
   targets the token-mapping defect, not general typos.
+- **A wrong variable with a fallback** (`var(--dur-bse, 200ms)`) resolves to
+  the fallback and is not reported — correct at runtime, but not the value
+  the token layer intended.
 
 The only allowlisted classes are `group` and `peer`, which are marker classes
 that emit no CSS by design. If that list ever needs to grow past a couple of
