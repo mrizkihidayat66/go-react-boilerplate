@@ -16,7 +16,8 @@ var isProd = func(ctx context.Context) bool { return false }
 // response. The CSP allows the SPA's own assets plus inline styles
 // (Tailwind utilities are injected in style tags by Vite's dev overlay;
 // production CSS is a single external file). HSTS is only sent in
-// production, where HTTPS is expected.
+// production, where HTTPS is expected. connect-src stays 'self' because
+// the SPA is same-origin by design; see the CORS note below.
 func SecureHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -46,38 +47,12 @@ func WithSecurityHeaders(h http.Handler) http.Handler {
 	return SecureHeaders(h)
 }
 
-// CORS returns middleware allowing cross-origin API requests from the
-// configured origins. With no CORS_ORIGINS configured it is a no-op:
-// embedded and dev-proxy deployments are same-origin and need nothing.
-// When configured, credentials are allowed (the session cookie) — so
-// the origin list must be exact and never a wildcard.
-func CORS(allowed []string) func(http.Handler) http.Handler {
-	if len(allowed) == 0 {
-		return func(next http.Handler) http.Handler { return next }
-	}
-	allowedSet := make(map[string]struct{}, len(allowed))
-	for _, o := range allowed {
-		allowedSet[o] = struct{}{}
-	}
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			origin := r.Header.Get("Origin")
-			if origin != "" {
-				if _, ok := allowedSet[origin]; ok {
-					h := w.Header()
-					h.Set("Access-Control-Allow-Origin", origin)
-					h.Set("Access-Control-Allow-Credentials", "true")
-					h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-					h.Set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")
-					h.Set("Vary", "Origin")
-				}
-				// Preflight short-circuit.
-				if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
-					w.WriteHeader(http.StatusNoContent)
-					return
-				}
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
+// There is deliberately no CORS middleware. The API is session-cookie
+// authenticated with SameSite=Lax cookies and the SPA sends
+// credentials: 'same-origin' (web/src/lib/http.ts), so a browser on a
+// different origin never attaches the session cookie: login appears to
+// succeed and every following request is a 401. Reflecting an origin
+// with Access-Control-Allow-Credentials only made that broken
+// deployment look configured. The API and SPA are therefore served from
+// one origin (embedded, or the Vite dev proxy), and config.Load refuses
+// to start when CORS_ORIGINS is set. See docs/deployment.md#hosting-the-spa.

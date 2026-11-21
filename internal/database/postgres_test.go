@@ -5,10 +5,12 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/mrizkihidayat66/go-react-boilerplate/internal/database"
 	"github.com/mrizkihidayat66/go-react-boilerplate/internal/models"
@@ -163,6 +165,83 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 	if _, _, err := auth.Resolve(ctx, token); !errors.Is(err, services.ErrUnauthorized) {
 		t.Fatalf("resolve after logout = %v, want ErrUnauthorized", err)
+	}
+}
+
+// TestPostgresMigrationLock runs the migration runner concurrently from
+// several independent pools against one schema. This is the PostgreSQL
+// half of the boot-lock fix: pg_advisory_xact_lock must serialise the
+// runners, so every one succeeds and exactly one migration record exists.
+//
+// Gated on POSTGRES_TEST_DSN like the integration test above.
+func TestPostgresMigrationLock(t *testing.T) {
+	dsn := os.Getenv("POSTGRES_TEST_DSN")
+	if dsn == "" {
+		t.Skip("POSTGRES_TEST_DSN not set; skipping PostgreSQL migration-lock test")
+	}
+	ctx := context.Background()
+
+	schema := "grb_lock_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	admin, err := database.Open("postgres", dsn, 1, 1)
+	if err != nil {
+		t.Fatalf("open admin connection: %v", err)
+	}
+	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		t.Fatalf("create schema %s: %v", schema, err)
+	}
+	t.Cleanup(func() {
+		if err := admin.Exec("DROP SCHEMA " + schema + " CASCADE").Error; err != nil {
+			t.Errorf("drop schema %s: %v", schema, err)
+		}
+		if sqlDB, err := admin.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	// Independent pools, each with a single connection, so the lock has to
+	// do the work rather than a shared pool's serialisation.
+	const runners = 6
+	dbs := make([]*gorm.DB, 0, runners)
+	for i := 0; i < runners; i++ {
+		db, err := database.Open("postgres", withSearchPath(dsn, schema), 1, 1)
+		if err != nil {
+			t.Fatalf("open runner %d: %v", i, err)
+		}
+		t.Cleanup(func() {
+			if sqlDB, err := db.DB(); err == nil {
+				_ = sqlDB.Close()
+			}
+		})
+		dbs = append(dbs, db)
+	}
+
+	var start sync.WaitGroup
+	start.Add(1)
+	errs := make([]error, runners)
+	var done sync.WaitGroup
+	for i, db := range dbs {
+		done.Add(1)
+		go func(i int, db *gorm.DB) {
+			defer done.Done()
+			start.Wait()
+			errs[i] = database.Migrate(ctx, db)
+		}(i, db)
+	}
+	start.Done()
+	done.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("runner %d: %v", i, err)
+		}
+	}
+
+	var rows int64
+	if err := dbs[0].Raw(`SELECT COUNT(*) FROM schema_migrations`).Scan(&rows).Error; err != nil {
+		t.Fatalf("count migrations: %v", err)
+	}
+	if rows != 1 {
+		t.Errorf("schema_migrations has %d rows, want 1", rows)
 	}
 }
 

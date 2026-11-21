@@ -80,10 +80,11 @@ Set `APP_ENV=production` and `SESSION_SECRET=$(openssl rand -hex 32)`
   (`POSTGRES_TEST_DSN`) that runs the real schema against a real server
 - **Validation**: server-side (validator tags → 422 field errors) and
   client-side (zod), mirrored messages
-- **Security**: bcrypt, CSRF double-submit (HMAC), rate limiting,
-  security headers + CSP, body limits, JSON strictness, proxy-aware
-  client-IP rate limiting (TRUSTED_PROXIES), CORS when hosting the SPA
-  separately (CORS_ORIGINS)
+- **Security**: bcrypt, CSRF double-submit (HMAC), rate limiting on
+  every credential endpoint, security headers + CSP, body limits, strict
+  JSON (content type and unknown fields), proxy-aware client-IP
+  resolution (TRUSTED_PROXIES, IPv4 and IPv6), same-origin SPA with no
+  CORS surface
 - **UX**: loading skeletons, empty/error states, toasts, confirm
   dialogs, responsive layout, form validation errors, dark mode
   (system-following with manual toggle)

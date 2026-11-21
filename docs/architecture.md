@@ -107,16 +107,28 @@ Two behaviours are deliberately aligned across dialects:
 Why plain-SQL migrations instead of GORM AutoMigrate: AutoMigrate is
 convenient but lossy — it never drops columns, changes types only
 loosely, and its output is invisible. A starter meant to live for
-years needs reviewable, versioned schema changes. The runner is ~80
-lines: read the dialect's `*.up.sql` files in order, apply each inside a
-transaction with its `schema_migrations` row, record the version. Down
-files are kept as documentation for manual rollback.
+years needs reviewable, versioned schema changes. The runner reads the
+dialect's `*.up.sql` files in order, applies the whole run inside one
+transaction together with its `schema_migrations` rows, and records the
+version. Down files are kept as documentation for manual rollback.
+
+That transaction holds a database-level lock, because a rolling restart
+means several replicas migrate at the same moment. Without one, each
+replica reads the same version and all but one fail on a duplicate
+`CREATE TABLE`, aborting startup. PostgreSQL uses
+`pg_advisory_xact_lock` (transaction-scoped, so it cannot be leaked on
+an error path); SQLite uses `BEGIN IMMEDIATE`, set as `_txlock=immediate`
+in the DSN. The loser waits, then sees the work already done.
 
 ### Auth: DB-backed sessions, not JWT
 
 The session is a random 256-bit token in an httpOnly, SameSite=Lax
 cookie. The database stores only its SHA-256 hash, with an expiry and
-rolling renewal. Why not JWT:
+rolling renewal: `Resolve` pushes the deadline forward on activity, and
+the auth middleware re-issues the browser's cookie to the same deadline
+on every authenticated request. Both halves are needed — a server-side
+deadline alone still lets the browser discard the cookie on its original
+schedule, which logs out a continuously active user. Why not JWT:
 
 - **Revocation**: logging out, disabling a user, or changing a password
   takes effect immediately. With JWT you need a denylist — at which
@@ -135,6 +147,19 @@ session token under `SESSION_SECRET`) in the `X-CSRF-Token` header.
 Cross-site attackers can make a browser *send* cookies but never
 *read* them, which is what the check relies on. The SPA does this
 automatically (`web/src/lib/http.ts`).
+
+Pre-auth endpoints (login, register) cannot rely on that, so they are
+protected by the JSON-only contract instead: `decodeJSON` requires
+`Content-Type: application/json` unconditionally and rejects unknown
+fields. A cross-origin form cannot produce that content type, and the
+one a `fetch` would produce triggers a preflight the attacker's page
+cannot pass.
+
+The SPA and the API share an origin by design. The cookie is
+`SameSite=Lax` and the SPA sends `credentials: 'same-origin'`, so a
+cross-origin SPA would never attach the session — login would appear to
+succeed and every later request would be a 401. There is no CORS
+middleware, and the server refuses to start if `CORS_ORIGINS` is set.
 
 ### The first user becomes admin
 
