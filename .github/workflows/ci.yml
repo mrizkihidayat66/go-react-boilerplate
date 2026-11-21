@@ -23,22 +23,17 @@ jobs:
       - run: npm --prefix web run build   # E2E serves this build
       # Must come after the SPA build: it reads the compiled stylesheet.
       - run: npm run check:utilities
-      # Dependency advisories, reported but not blocking. Both steps run
-      # on every push; `continue-on-error` keeps a red audit from hiding
-      # the real signal (tests, types, E2E) in the same run.
+      # Dependency advisories. Blocking: a known-vulnerable dependency is a
+      # defect in a template other projects derive from, so it should stop
+      # the build rather than scroll past in the log.
       #
-      # They are non-blocking because neither package root can be fixed
-      # from this repository's CI: the only current finding is a high
-      # advisory in zod (< 4.6.6), a direct dependency of web/, and the
-      # fix is a version bump in web/package.json — a code change, not a
-      # CI change. Making the step blocking today would fail every build
-      # until that bump lands, which trains people to ignore the job.
-      # Tighten to blocking once the audit is clean.
+      # If a transitive advisory appears with no upstream fix yet, prefer a
+      # narrow `npm audit --omit`/allowlist over flipping these back to
+      # continue-on-error — a permanently red audit teaches people to
+      # ignore the job.
       - name: npm audit (web)
-        continue-on-error: true
         run: npm --prefix web audit --audit-level=high
       - name: npm audit (root, test tooling only)
-        continue-on-error: true
         run: npm audit --audit-level=high
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
