@@ -12,6 +12,9 @@ RUN npm run build
 
 # ---- Stage 2: build the Go binary with the SPA embedded ----
 FROM golang:1.27-alpine AS server
+# Declared so the build arg from docker-compose (or --build-arg) is in
+# scope for the -ldflags below; otherwise the binary always says "dev".
+ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
