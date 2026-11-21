@@ -43,7 +43,6 @@ func (a *API) Handler() http.Handler {
 
 	r.Use(Recoverer)
 	r.Use(RequestLogger)
-	r.Use(CORS(a.cfg.CORSOrigins))
 	r.Use(SecureHeaders)
 	r.Use(a.CSRFMiddleware)
 	r.Use(BodyLimit(1 << 20)) // 1 MiB
@@ -64,6 +63,13 @@ func (a *API) Handler() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(a.RequireAuth)
 		r.Get("/api/v1/me", a.handleMe)
+	})
+
+	// Changing a password verifies the current one, so it is a password
+	// guessing surface and gets the same per-IP budget as login.
+	r.Group(func(r chi.Router) {
+		r.Use(a.RequireAuth)
+		r.Use(RateLimit(a.cfg.RateLimitPerMinute, time.Minute))
 		r.Put("/api/v1/me/password", a.handleChangePassword)
 	})
 
@@ -155,13 +161,19 @@ func isTrustedProxy(ip string) bool {
 var trustedProxyRanges []*net.IPNet
 
 // SetTrustedProxies parses and installs the TRUSTED_PROXIES ranges.
+//
+// A bare IP becomes a host route of its own family: /32 for IPv4, /128
+// for IPv6. Appending /32 to everything (the previous behaviour) parsed
+// "::1" as "::/32" and "2001:db8::1" as "2001:db8::/32", silently
+// trusting a huge IPv6 range.
 func SetTrustedProxies(cidrs []string) error {
 	ranges := make([]*net.IPNet, 0, len(cidrs))
 	for _, s := range cidrs {
-		if !strings.Contains(s, "/") {
-			s += "/32"
+		normalized, err := config.NormalizeHostCIDR(s)
+		if err != nil {
+			return fmt.Errorf("httpapi: invalid proxy CIDR %q: %w", s, err)
 		}
-		_, network, err := net.ParseCIDR(s)
+		_, network, err := net.ParseCIDR(normalized)
 		if err != nil {
 			return fmt.Errorf("httpapi: invalid proxy CIDR %q: %w", s, err)
 		}

@@ -45,9 +45,18 @@ docker compose up -d --build
 ```
 
 [docker-compose.yml](../docker-compose.yml) builds the three-stage
-[Dockerfile](../Dockerfile) (node build → go build → `scratch`
+[Dockerfile](../Dockerfile) (node build → go build → distroless
 runtime), mounts a volume for `/data`, and wires the healthcheck. The
-image contains one static binary — no OS, no shell, ~25 MB.
+image contains one static binary — no OS, no shell, ~35 MB.
+
+The container runs as the unprivileged `nonroot` user (uid 65532), not
+as root. The image creates `/data` with that ownership, so a fresh
+named volume inherits it and SQLite can write `app.db`. If you bind-mount
+a **host directory** instead, create it with the same owner:
+
+```bash
+mkdir -p ./data && sudo chown 65532:65532 ./data
+```
 
 Cross-compile locally without Docker (no CGO required):
 
@@ -66,7 +75,7 @@ Point the environment at the server:
 
 ```bash
 DB_DRIVER=postgres
-DATABASE_URL=postgres://user:pass@host:5432/app?sslmode=require
+DATABASE_URL='postgres://user:pass@host:5432/app?sslmode=verify-full&sslrootcert=system'
 ```
 
 That is the whole change. On boot the binary connects with pgx, applies
@@ -74,8 +83,10 @@ That is the whole change. On boot the binary connects with pgx, applies
 on SQLite. A few details worth knowing:
 
 - **DSN**: a libpq connection URL (shown above) or a keyword string
-  (`host=... user=... dbname=... sslmode=require`). Use
-  `sslmode=require` (or `verify-full`) for any server across a network.
+  (`host=... user=... dbname=... sslmode=verify-full sslrootcert=system`).
+- **TLS**: use `sslmode=verify-full&sslrootcert=system` for any server
+  across a network — see [TLS](#tls) below for why `require` is not
+  enough.
 - **Pool sizing**: `DB_MAX_OPEN` / `DB_MAX_IDLE` default to 5, which is
   sized for SQLite's single writer. A Postgres deployment usually wants
   more — e.g. `DB_MAX_OPEN=20`, `DB_MAX_IDLE=10` — kept below the
@@ -106,6 +117,47 @@ DATABASE_URL='postgres://app:app@127.0.0.1:5432/app?sslmode=disable' \
 
 `sslmode=disable` is fine for a container on your own machine; never
 for a remote server.
+
+### TLS
+
+PostgreSQL's `sslmode` values are not equally strong, and the usual
+recommendation (`require`) is the weak one:
+
+| `sslmode` | Encrypted | Server authenticated |
+|---|---|---|
+| `disable` | no | no |
+| `require` | yes | **no** |
+| `verify-ca` | yes | yes, against a CA you supply |
+| `verify-full` | yes | yes, CA **and** hostname |
+
+`require` encrypts the connection but accepts any certificate, so it
+does not stop an attacker who can intercept traffic — they present their
+own certificate and read everything. Use `verify-full` for any server
+you do not reach over a private network.
+
+For `verify-full` the client needs a root store. The runtime image
+(distroless, see [Docker](#docker)) ships the standard CA bundle, and
+`sslrootcert=system` tells pgx to use it:
+
+```bash
+DATABASE_URL='postgres://user:pass@db.example.com:5432/app?sslmode=verify-full&sslrootcert=system'
+```
+
+Two caveats worth knowing:
+
+- **Managed databases usually use a private CA** (RDS, Cloud SQL,
+  Azure). Download the provider's CA certificate and pass its path —
+  `sslrootcert=/certs/rds-ca.pem` — with the file mounted into the
+  container. `sslrootcert=system` only knows public roots.
+- **`verify-full` checks the hostname**, so the host in `DATABASE_URL`
+  must match the certificate. Connecting through an IP address or a
+  load-balancer alias usually fails verification; use the DNS name the
+  certificate was issued for.
+
+If you build your own runtime image from `scratch`, copy the bundle in
+(`COPY --from=build /etc/ssl/certs/ca-certificates.crt
+/etc/ssl/certs/ca-certificates.crt`); without it `verify-full` and
+`sslrootcert=system` cannot work at all.
 
 ### Docker Compose with PostgreSQL
 
@@ -201,6 +253,45 @@ fake header past your proxy. Always set `TRUSTED_PROXIES=127.0.0.1/32`
 (or your LB's range) when deploying behind a proxy, and never when
 exposed directly.
 
+A bare IP is treated as a single host: `/32` for IPv4 and `/128` for
+IPv6, so `TRUSTED_PROXIES=::1` trusts exactly `::1` rather than an
+entire IPv6 range.
+
+The limiter also covers `PUT /api/v1/me/password`, which verifies the
+current password and is therefore a guessing surface. Its memory is
+bounded and expired entries are dropped in amortised constant time, so
+an attacker rotating source addresses cannot turn request handling into
+a full-table scan or grow the map without limit.
+
+## Hosting the SPA
+
+The SPA must be served from **the same origin** as the API. That is the
+default in every supported setup — the SPA is embedded in the binary, and
+the Vite dev server proxies `/api` to the Go process — so there is
+nothing to configure.
+
+A separate origin is not supported, and the server refuses to start if
+`CORS_ORIGINS` is set. The reason is the session: the cookie is
+`SameSite=Lax`, and the SPA sends `credentials: 'same-origin'`. A
+browser on another origin therefore never attaches the cookie. Login
+would appear to succeed (the response sets the cookie) and every later
+request would be a 401. The old CORS middleware reflected the origin and
+allowed credentials, which made that broken deployment look configured.
+
+If you need to split them, serve both through one origin instead — the
+usual shapes:
+
+- a reverse proxy that routes `/api` to the Go binary and everything
+  else to the static SPA host (the simplest option, and what the
+  [reverse proxy](#reverse-proxy-nginx) section above already does);
+- a CDN in front of both, with `/api` passed through to the binary.
+
+Serving the SPA from a different hostname and calling the API across
+origins would need the cookie to become `SameSite=None; Secure`, the SPA
+to send `credentials: 'include'`, and the API to send CORS headers —
+three coordinated changes across the server and `web/src/lib/http.ts`.
+That is deliberately out of scope: one origin, no CORS.
+
 ## Backups
 
 With SQLite everything lives in one directory: back up `DB_PATH` (and
@@ -219,6 +310,17 @@ holds no state of its own.
 - **Upgrades** are safe to run in place: migrations are transactional
   and skipped when already applied. Down before up only if you
   reviewed the `.down.sql` yourself.
+- **Concurrent boots are safe.** A rolling restart starts several
+  replicas at once, and each applies pending migrations on boot. The
+  runner serialises them with a database lock — `pg_advisory_xact_lock`
+  on PostgreSQL, `BEGIN IMMEDIATE` on SQLite — so the losers wait and
+  then find the work done instead of failing on a duplicate
+  `CREATE TABLE`. The lock is held by the migration transaction, so it
+  is released on commit, rollback or connection loss.
+- **Sessions roll over.** The server pushes a session's expiry forward
+  on activity and re-issues the browser cookie with the same deadline,
+  so an active user is never logged out by a stale cookie and an idle
+  one lapses at the session's own expiry.
 - **Scaling**: one process per SQLite file. If you need multiple app
   instances, move to [PostgreSQL](#postgresql) first, then run N
   binaries behind a load balancer — sessions live in the database, so

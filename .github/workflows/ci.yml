@@ -1,5 +1,5 @@
 # .github/workflows/ci.yml
-on: [push]
+on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -13,10 +13,32 @@ jobs:
       - name: Check Go formatting
         run: test -z "$(gofmt -l ./internal/ ./cmd/)"
       - run: go vet ./internal/... ./cmd/...
-      - run: go test ./internal/...
+      # -race catches the data races that the in-memory rate limiter,
+      # the request-scoped logger and the background session pruner can
+      # produce under concurrency. It is the default Go test run here.
+      - run: go test -race ./internal/...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: npm --prefix web run typecheck
       - run: npm --prefix web run build   # E2E serves this build
       # Must come after the SPA build: it reads the compiled stylesheet.
       - run: npm run check:utilities
+      # Dependency advisories, reported but not blocking. Both steps run
+      # on every push; `continue-on-error` keeps a red audit from hiding
+      # the real signal (tests, types, E2E) in the same run.
+      #
+      # They are non-blocking because neither package root can be fixed
+      # from this repository's CI: the only current finding is a high
+      # advisory in zod (< 4.6.6), a direct dependency of web/, and the
+      # fix is a version bump in web/package.json — a code change, not a
+      # CI change. Making the step blocking today would fail every build
+      # until that bump lands, which trains people to ignore the job.
+      # Tighten to blocking once the audit is clean.
+      - name: npm audit (web)
+        continue-on-error: true
+        run: npm --prefix web audit --audit-level=high
+      - name: npm audit (root, test tooling only)
+        continue-on-error: true
+        run: npm audit --audit-level=high
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e

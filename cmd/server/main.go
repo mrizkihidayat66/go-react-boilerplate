@@ -33,12 +33,19 @@ func main() {
 		if err != nil {
 			os.Exit(1)
 		}
-		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", cfg.Port))
-		if err != nil || resp.StatusCode != http.StatusOK {
+		// A probe must fail fast: without a timeout a hung server leaves
+		// the container healthcheck waiting until the runtime's own
+		// timeout, and the failure is indistinguishable from a slow start.
+		client := &http.Client{Timeout: 3 * time.Second}
+		resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", cfg.Port))
+		if err != nil {
 			os.Exit(1)
 		}
 		io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			os.Exit(1)
+		}
 		os.Exit(0)
 	}
 

@@ -45,7 +45,10 @@ type Config struct {
 
 	// Authentication
 	SessionSecret string // SESSION_SECRET — signs CSRF tokens; required in production
-	// How long a login session lasts. Renewed on activity (rolling window).
+	// How long a login session lasts. Renewed on activity (rolling
+	// window): the server pushes expires_at forward and the auth
+	// middleware re-issues the cookie to match, so this is the idle
+	// timeout, not an absolute session lifetime.
 	SessionTTL time.Duration // SESSION_TTL
 
 	// CookieSecure (COOKIE_SECURE) overrides the Secure attribute on the
@@ -61,8 +64,9 @@ type Config struct {
 	LogLevel string // LOG_LEVEL: debug | info | warn | error
 	LogJSON  bool   // LOG_JSON
 
-	// RateLimitPerMinute caps requests per IP on authentication
-	// endpoints (login/register/logout). Default 10; tests raise it.
+	// RateLimitPerMinute caps requests per IP on the credential
+	// endpoints (login/register/logout and the password change).
+	// Default 10; tests raise it.
 	RateLimitPerMinute int // AUTH_RATE_LIMIT
 
 	// TrustedProxies (TRUSTED_PROXIES): comma-separated CIDR ranges or
@@ -73,12 +77,6 @@ type Config struct {
 	// X-Forwarded-For would grant an attacker an unlimited rate-limit
 	// budget. Set to e.g. "127.0.0.1/32, 10.0.0.0/8" behind nginx.
 	TrustedProxies []string
-
-	// CORSOrigins (CORS_ORIGINS): comma-separated allowed origins for the
-	// API. Leave empty in development (the Vite dev server proxies to the
-	// API, so no CORS is needed) and set to your origin in production if
-	// the SPA is hosted separately. Embedded mode needs no CORS at all.
-	CORSOrigins []string
 }
 
 // IsDev reports whether the app runs in development mode.
@@ -150,24 +148,60 @@ func Load() (*Config, error) {
 		}
 		c.SessionTTL = d
 	}
-	c.CORSOrigins = splitCSV(os.Getenv("CORS_ORIGINS"))
 	c.TrustedProxies = splitCSV(os.Getenv("TRUSTED_PROXIES"))
 
 	if err := validateCIDRs(c.TrustedProxies); err != nil {
 		return nil, err
 	}
 
+	// Cross-origin SPA hosting is deliberately unsupported. The session
+	// cookie is SameSite=Lax and the SPA sends credentials: 'same-origin',
+	// so a browser on another origin never attaches the cookie: login
+	// appears to succeed and every later request is a 401. The CORS
+	// middleware that used to allow this made the deployment look
+	// configured while it could never authenticate. Failing at boot beats
+	// a deployment that silently half-works — see
+	// docs/deployment.md#hosting-the-spa.
+	if raw := os.Getenv("CORS_ORIGINS"); strings.TrimSpace(raw) != "" {
+		return nil, fmt.Errorf(
+			"config: CORS_ORIGINS is set but cross-origin SPA hosting is not supported " +
+				"(the session cookie is SameSite=Lax, so a separate origin cannot carry the session); " +
+				"serve the SPA from the same origin as the API and unset CORS_ORIGINS " +
+				"(see docs/deployment.md#hosting-the-spa)")
+	}
+
 	return c, c.Validate()
+}
+
+// NormalizeHostCIDR turns a TRUSTED_PROXIES entry into a CIDR string.
+// Entries that already carry a prefix are validated and returned as-is;
+// a bare IP gets a host prefix of the right family — /32 for IPv4 and
+// /128 for IPv6. Appending /32 unconditionally (the previous behaviour)
+// turned "::1" into "::/32" and "2001:db8::1" into "2001:db8::/32", so a
+// single proxy address silently trusted a whole IPv6 range.
+func NormalizeHostCIDR(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if strings.Contains(s, "/") {
+		if _, _, err := net.ParseCIDR(s); err != nil {
+			return "", err
+		}
+		return s, nil
+	}
+	ip := net.ParseIP(s)
+	if ip == nil {
+		return "", fmt.Errorf("not an IP address or CIDR")
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String() + "/32", nil
+	}
+	return ip.String() + "/128", nil
 }
 
 // validateCIDRs checks that every TRUSTED_PROXIES entry parses as a CIDR
 // or single IP, so misconfiguration fails fast at boot.
 func validateCIDRs(cidrs []string) error {
 	for _, s := range cidrs {
-		if !strings.Contains(s, "/") {
-			s += "/32"
-		}
-		if _, _, err := net.ParseCIDR(s); err != nil {
+		if _, err := NormalizeHostCIDR(s); err != nil {
 			return fmt.Errorf("config: invalid TRUSTED_PROXIES entry %q: %w", s, err)
 		}
 	}
