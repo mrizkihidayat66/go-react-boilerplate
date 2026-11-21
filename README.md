@@ -22,8 +22,11 @@ migrations, tests, security defaults, and a real admin UI already wired.
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS 4,
   TanStack Query, react-hook-form + zod, shadcn-style components
 - **Testing**: Go unit/integration tests, Playwright E2E
-- **Deploy**: Dockerfile (scratch image), docker-compose, graceful
-  shutdown, health checks
+- **Design system**: token layer with a single brand swap point, 45
+  primitives, 7 page patterns, and a guard that fails the build when a
+  utility emits no CSS — see [docs/Design-System.md](docs/Design-System.md)
+- **Deploy**: Dockerfile (distroless, non-root, CA bundle),
+  docker-compose, graceful shutdown, health checks
 
 ## Quick start
 
