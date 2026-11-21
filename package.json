@@ -7,6 +7,7 @@
     "dev:web": "npm --prefix web run dev",
     "dev:go": "go run ./cmd/server",
     "build": "node scripts/build.mjs",
+    "check:utilities": "node scripts/check-utilities.mjs",
     "test": "go test ./internal/...",
     "test:e2e": "npx playwright test",
     "typecheck": "npm --prefix web run typecheck"

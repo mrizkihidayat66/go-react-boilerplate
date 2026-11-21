@@ -48,7 +48,8 @@ values are and why.
 re-exported in `@theme inline` produces **no CSS** for its utility — no
 build error, no visual error, the class just does nothing and the colour is
 whatever it inherits. When you add a token, add the `--color-*` entry too,
-then grep the built CSS for the class:
+then run `npm run check:utilities` (below), or grep the built CSS for the
+class:
 
 ```bash
 grep -o -- '\.bg-surface-raised{[^}]*}' internal/webui/dist/assets/*.css
@@ -271,6 +272,61 @@ them fetch data; the page passes state in.
 because it composes the dialog primitive, a button and page copy — the
 primitive stays a single modal. The export name and props are
 backwards compatible; `pending` is new.
+
+## Utility guard
+
+`scripts/check-utilities.mjs` (`npm run check:utilities`) fails the build when
+a Tailwind utility used in `web/src` produces no CSS. It exists for the
+failure mode above: a token that is declared in `:root` but never re-exported
+in `@theme inline` yields a class that compiles to nothing, silently.
+
+**It reads the built stylesheet**, so it must run after a build:
+
+```bash
+npm --prefix web run build && npm run check:utilities
+```
+
+It is deliberately *not* part of `npm run build`. A rebuild during iteration
+stays fast and stays usable even while a class is temporarily wrong; CI runs
+the guard as its own step right after the SPA build, so nothing merges with a
+dead utility. Run it locally before you commit a token or primitive change.
+
+### When it fires
+
+```
+check-utilities: 1 utility class emits no CSS (37 occurrences)
+
+  text-text-muted  (37 occurrences)
+    web/src/design-system/patterns/page-header.tsx:31
+    ...
+    hint: `--text-muted` is declared in `:root` but `--color-text-muted` is missing from
+          `@theme inline` in web/src/index.css, so this class emits no CSS.
+          Add:  --color-text-muted: var(--text-muted);
+```
+
+Fix it by adding the missing `--color-*` re-export to `@theme inline`, not by
+renaming the class or deleting the usage. If the hint says the token *is*
+mapped, the class is misspelled or the build is stale — rebuild and retry.
+
+### What it checks, and what it does not
+
+It parses the source with the TypeScript compiler API, so it only looks at
+strings in a class position: `className` and `*ClassName` props, `className`
+keys in objects, `const *ClassName`, arguments to `cn`/`clsx`/`twMerge`, and
+the strings inside a `cva()` variant map. A token is reported only when its
+namespace (`text`, `bg`, `border`, …) is one Tailwind actually emitted in
+this build — so stray words such as variant keys are never flagged.
+
+Two blind spots, both reported by the run so they are not silent:
+
+- **Computed class strings** (`className={someVariable}`, template literals
+  with `${}`) are counted and listed with `--verbose`, never guessed at.
+- **A misspelled namespace** (`bgx-red-500`) is not detected. The guard
+  targets the token-mapping defect, not general typos.
+
+The only allowlisted classes are `group` and `peer`, which are marker classes
+that emit no CSS by design. If that list ever needs to grow past a couple of
+entries, the heuristic is wrong — fix the heuristic, not the allowlist.
 
 ## Adding a component
 
