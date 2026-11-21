@@ -1,5 +1,12 @@
 # .github/workflows/ci.yml
-on: [push, pull_request]
+#
+# Manual only. Run it from the Actions tab ("Run workflow") or with
+#   gh workflow run ci.yml --ref <branch>
+# This is a solo-developer starter: a full run includes a browser E2E
+# suite and takes minutes, which is not worth spending on every push.
+# Add `push:` / `pull_request:` back under `on:` when the project gains
+# contributors or a release cadence that needs the gate.
+on: [workflow_dispatch]
 jobs:
   test:
     runs-on: ubuntu-latest

@@ -101,6 +101,17 @@ Notes:
 
 ## CI
 
-The workflow lives at `.github/workflows/ci.yml`. It runs on every
-push: formatting (`gofmt`), `go vet`, Go tests, TypeScript typecheck,
-SPA build, and the full Playwright E2E suite.
+The workflow lives at `.github/workflows/ci.yml`. It is **manual**: it
+does not run on push. Start it from the Actions tab ("Run workflow") or
+from a shell:
+
+```bash
+gh workflow run ci.yml --ref main
+```
+
+It runs formatting (`gofmt`), `go vet`, `go test -race`, `govulncheck`,
+TypeScript typecheck, the SPA build, the utility guard, `npm audit` for
+both package roots, and the full Playwright E2E suite.
+
+To gate every push again, put `push` (and `pull_request`) back under
+`on:` — the steps themselves need no change.
