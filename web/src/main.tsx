@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { Toaster } from 'sonner'
 
 import { AuthProvider, useAuth } from '@/auth/auth-context'
+import { Button } from '@/design-system/primitives/button'
 import { AppShell } from '@/design-system/shell/app-shell'
 import { ErrorBoundary } from '@/design-system/shell/error-boundary'
 import { DashboardPage } from '@/pages/dashboard'
@@ -38,13 +39,28 @@ const queryClient = new QueryClient({
 
 /** Blocks the subtree until the initial session check resolves. */
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth()
+  const { user, loading, sessionError, retrySession } = useAuth()
   if (loading) {
     return (
       <div className="bg-muted flex min-h-screen items-center justify-center">
         <div className="text-muted-foreground flex items-center gap-2 text-sm">
           <span className="border-primary border-t-primary size-4 animate-spin rounded-full border-2" />
           Loading…
+        </div>
+      </div>
+    )
+  }
+  // A failed check is not a signed-out user: keep the session and offer a
+  // retry, so a 500 or a dropped connection does not log them out.
+  if (sessionError) {
+    return (
+      <div className="bg-muted flex min-h-screen items-center justify-center p-6">
+        <div className="max-w-sm space-y-3 text-center">
+          <h1 className="text-lg font-semibold">Could not reach the server</h1>
+          <p className="text-muted-foreground text-sm">
+            Your session is probably still active. Check your connection and try again.
+          </p>
+          <Button onClick={retrySession}>Try again</Button>
         </div>
       </div>
     )

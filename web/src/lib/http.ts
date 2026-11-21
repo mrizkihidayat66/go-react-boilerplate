@@ -24,6 +24,32 @@ export class ApiError extends Error {
   }
 }
 
+/** Reaction to a 401 from an endpoint that requires a session. */
+type UnauthorizedHandler = () => void
+
+let unauthorizedHandler: UnauthorizedHandler | null = null
+
+/**
+ * Registers the app-wide reaction to an expired session. The auth
+ * provider installs it; `null` unregisters. It runs when an
+ * authenticated request comes back 401, so the app can clear the cached
+ * user and return to `/login` instead of rendering a page that will
+ * never load.
+ */
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler
+}
+
+/**
+ * Requests whose 401 is already an answer the caller handles: the auth
+ * endpoints (bad credentials) and the session probe itself (no session).
+ * Firing the global handler for those would sign out — and redirect — a
+ * visitor who was never signed in.
+ */
+function handlesOwn401(path: string): boolean {
+  return path.startsWith('/api/v1/auth/') || path === '/api/v1/me'
+}
+
 /** Reads a non-httpOnly cookie by name. */
 export function readCookie(name: string): string | null {
   const match = document.cookie
@@ -74,6 +100,11 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     const message =
       typeof payload.message === 'string' ? payload.message : `Request failed (${resp.status}).`
     const fieldErrors = payload.errors as FieldErrors | undefined
+    // A 401 on anything but the credential endpoints means the session
+    // is gone: tell the app so it can return to the login page.
+    if (resp.status === 401 && !handlesOwn401(path)) {
+      unauthorizedHandler?.()
+    }
     throw new ApiError(resp.status, message, fieldErrors)
   }
 

@@ -8,6 +8,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
+import { applyFieldErrors } from '@/lib/form-errors'
 import { ApiError } from '@/lib/http'
 
 import { usersApi, type CreateUserInput, type ListUsersParams, type UpdateUserInput } from './api'
@@ -30,19 +31,27 @@ export function apiErrorMessage(err: unknown, fallback = 'Something went wrong.'
   return err instanceof ApiError ? err.message : fallback
 }
 
+/** The form fields that can render an inline error. */
+const USER_FORM_FIELDS = ['name', 'email', 'role', 'password'] as const
+
 /**
  * Maps a failed user mutation onto the form: 422 field errors go to the
  * matching inputs, 409 marks the email as taken, anything else becomes a
- * toast. `is_active` has no visible error slot, so it is skipped.
+ * toast. `is_active` is not in the list — it has no visible error slot —
+ * so a message about it becomes a toast rather than vanishing.
  */
 export function applyUserFormError(
   err: unknown,
   setError: (field: keyof UserFormValues, error: { message: string }) => void,
 ) {
   if (err instanceof ApiError && err.isValidation) {
-    for (const [field, messages] of Object.entries(err.fieldErrors ?? {})) {
-      if (field === 'is_active') continue
-      setError(field as keyof UserFormValues, { message: messages[0] })
+    // Field errors map onto the inputs they name; any that matches no
+    // visible field is toasted rather than dropped.
+    applyFieldErrors(err.fieldErrors, USER_FORM_FIELDS, setError)
+    // A 422 with no field map at all: say something rather than leaving
+    // the user staring at an unchanged dialog.
+    if (Object.keys(err.fieldErrors ?? {}).length === 0) {
+      toast.error(err.message)
     }
     return
   }

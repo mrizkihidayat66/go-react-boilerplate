@@ -10,6 +10,7 @@ import { FormField } from '@/design-system/patterns/form-field'
 import { Button } from '@/design-system/primitives/button'
 import { Input } from '@/design-system/primitives/input'
 import { AuthShell } from '@/design-system/shell/auth-shell'
+import { applyFieldErrors } from '@/lib/form-errors'
 import { ApiError } from '@/lib/http'
 import { useDocumentTitle } from '@/lib/use-document-title'
 
@@ -19,6 +20,8 @@ const loginSchema = z.object({
 })
 
 type LoginForm = z.infer<typeof loginSchema>
+
+const LOGIN_FIELDS = ['email', 'password'] as const
 
 export function LoginPage() {
   useDocumentTitle('Login')
@@ -37,9 +40,7 @@ export function LoginPage() {
     onSuccess: () => navigate(from, { replace: true }),
     onError: (err) => {
       if (err instanceof ApiError && err.isValidation) {
-        for (const [field, messages] of Object.entries(err.fieldErrors ?? {})) {
-          form.setError(field as keyof LoginForm, { message: messages[0] })
-        }
+        applyFieldErrors(err.fieldErrors, LOGIN_FIELDS, form.setError)
       } else {
         form.setError('root', {
           message: err instanceof ApiError ? err.message : 'Something went wrong.',

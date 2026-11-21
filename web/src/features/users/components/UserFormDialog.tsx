@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 
 import { FormField } from '@/design-system/patterns/form-field'
@@ -52,20 +52,43 @@ export function UserFormDialog({
   // One resolver per mode; memoised so react-hook-form keeps its instance.
   const resolver = useMemo(() => userFormResolver(mode), [mode])
 
-  const form = useForm<UserFormValues>({
-    resolver,
-    defaultValues: {
+  // The values the form starts from: the edited account, or blanks for a
+  // new one. Reset back to these when the dialog closes.
+  const initialValues = useMemo<UserFormValues>(
+    () => ({
       name: user?.name ?? '',
       email: user?.email ?? '',
       role: user?.role ?? 'user',
       is_active: user?.is_active ?? true,
       password: '',
-    },
+    }),
+    [user],
+  )
+
+  const form = useForm<UserFormValues>({
+    resolver,
+    defaultValues: initialValues,
   })
+
+  // Closing the dialog — whether by success, Cancel, Escape or the
+  // overlay — discards what was typed. Without this the create dialog is
+  // reused between openings (the page keeps it mounted) and reopens
+  // showing the previous account's values.
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      if (!next) {
+        form.reset(initialValues)
+        create.reset()
+        update.reset()
+      }
+      onOpenChange(next)
+    },
+    [create, form, initialValues, onOpenChange, update],
+  )
 
   const submit = form.handleSubmit((values) => {
     const callbacks = {
-      onSuccess: () => onOpenChange(false),
+      onSuccess: () => handleOpenChange(false),
       onError: (err: unknown) => applyUserFormError(err, form.setError),
     }
 
@@ -100,7 +123,7 @@ export function UserFormDialog({
   })
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{mode === 'create' ? 'New user' : `Edit ${user?.name}`}</DialogTitle>
@@ -172,7 +195,7 @@ export function UserFormDialog({
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
