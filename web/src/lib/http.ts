@@ -1,24 +1,7 @@
-// Typed API client for the Go backend. Every request goes through
-// request(), which attaches the CSRF token on mutations and normalizes
-// errors into ApiError.
-
-export interface User {
-  id: number
-  name: string
-  email: string
-  role: 'user' | 'admin'
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
-
-export interface UserPage {
-  users: User[]
-  total: number
-  page: number
-  per_page: number
-  total_pages: number
-}
+// Pure transport for the Go backend. Nothing here knows what a user is:
+// it attaches the CSRF token on mutations, parses JSON, and normalizes
+// failures into ApiError. Domain modules (and, later, a feature's api.ts)
+// build their typed functions on top of `api`.
 
 /** Field-level validation errors returned as 422 by the backend. */
 export type FieldErrors = Record<string, string[]>
@@ -41,14 +24,19 @@ export class ApiError extends Error {
   }
 }
 
-function readCookie(name: string): string | null {
+/** Reads a non-httpOnly cookie by name. */
+export function readCookie(name: string): string | null {
   const match = document.cookie
     .split('; ')
     .find((row) => row.startsWith(name + '='))
   return match ? match.substring(name.length + 1) : null
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/**
+ * One request. Adds the CSRF header on mutations (double-submit cookie),
+ * returns `undefined` for 204, and throws `ApiError` for any non-2xx.
+ */
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {}
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -92,6 +80,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return payload as T
 }
 
+/** Method shortcuts over `request`. */
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),

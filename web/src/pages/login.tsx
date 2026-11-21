@@ -6,11 +6,11 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { z } from 'zod'
 
 import { useAuth } from '@/auth/auth-context'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { ApiError } from '@/lib/api-client'
+import { FormField } from '@/design-system/patterns/form-field'
+import { Button } from '@/design-system/primitives/button'
+import { Input } from '@/design-system/primitives/input'
+import { AuthShell } from '@/design-system/shell/auth-shell'
+import { ApiError } from '@/lib/http'
 import { useDocumentTitle } from '@/lib/use-document-title'
 
 const loginSchema = z.object({
@@ -49,49 +49,37 @@ export function LoginPage() {
   })
 
   return (
-    <div className="bg-muted flex min-h-screen items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-xl">Welcome back</CardTitle>
-          <CardDescription>Sign in to your account.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4" noValidate>
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" autoComplete="email" {...form.register('email')} />
-              {form.formState.errors.email && (
-                <p className="text-destructive text-sm">{form.formState.errors.email.message}</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input id="password" type="password" autoComplete="current-password" {...form.register('password')} />
-              {form.formState.errors.password && (
-                <p className="text-destructive text-sm">{form.formState.errors.password.message}</p>
-              )}
-            </div>
+    <AuthShell
+      title="Welcome back"
+      description="Sign in to your account."
+      footer={
+        <>
+          No account?{' '}
+          <Link to="/register" className="text-accent-text underline-offset-4 hover:underline">
+            Register
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4" noValidate>
+        <FormField id="email" label="Email" error={form.formState.errors.email?.message}>
+          <Input type="email" autoComplete="email" {...form.register('email')} />
+        </FormField>
+        <FormField id="password" label="Password" error={form.formState.errors.password?.message}>
+          <Input type="password" autoComplete="current-password" {...form.register('password')} />
+        </FormField>
 
-            {form.formState.errors.root && (
-              <p className="bg-destructive/10 text-destructive rounded-md px-3 py-2 text-sm">
-                {form.formState.errors.root.message}
-              </p>
-            )}
-
-            <Button type="submit" className="w-full" disabled={mutation.isPending}>
-              {mutation.isPending && <Loader2 className="size-4 animate-spin" />}
-              Sign in
-            </Button>
-          </form>
-
-          <p className="text-muted-foreground mt-4 text-center text-sm">
-            No account?{' '}
-            <Link to="/register" className="text-accent-text underline-offset-4 hover:underline">
-              Register
-            </Link>
+        {form.formState.errors.root && (
+          <p className="bg-destructive/10 text-destructive rounded-md px-3 py-2 text-sm">
+            {form.formState.errors.root.message}
           </p>
-        </CardContent>
-      </Card>
-    </div>
+        )}
+
+        <Button type="submit" className="w-full" disabled={mutation.isPending}>
+          {mutation.isPending && <Loader2 className="size-4 animate-spin" />}
+          Sign in
+        </Button>
+      </form>
+    </AuthShell>
   )
 }

@@ -18,16 +18,17 @@ import {
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Grid, GridItem } from '@/components/ui/grid'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
+import { PageHeader } from '@/design-system/patterns/page-header'
+import { Alert, AlertDescription, AlertTitle } from '@/design-system/primitives/alert'
+import { Badge } from '@/design-system/primitives/badge'
+import { Button } from '@/design-system/primitives/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/design-system/primitives/card'
+import { Checkbox } from '@/design-system/primitives/checkbox'
+import { Grid, GridItem } from '@/design-system/primitives/grid'
+import { Input } from '@/design-system/primitives/input'
+import { Label } from '@/design-system/primitives/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/design-system/primitives/select'
+import { Separator } from '@/design-system/primitives/separator'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { cn } from '@/lib/utils'
 
@@ -506,13 +507,10 @@ export function PatternsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Patterns</h1>
-        <p className="text-muted-foreground text-sm">
-          Working examples of the mechanisms a real app needs — state, CRUD, chain reactions, events, DOM access
-          and composition.
-        </p>
-      </div>
+      <PageHeader
+        title="Patterns"
+        subtitle="Working examples of the mechanisms a real app needs — state, CRUD, chain reactions, events, DOM access and composition."
+      />
 
       <Section
         title="State & CRUD"

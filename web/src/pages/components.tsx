@@ -31,11 +31,11 @@ import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { AspectRatio } from '@/components/ui/aspect-ratio'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/design-system/primitives/accordion'
+import { Alert, AlertDescription, AlertTitle } from '@/design-system/primitives/alert'
+import { AspectRatio } from '@/design-system/primitives/aspect-ratio'
+import { Avatar, AvatarFallback } from '@/design-system/primitives/avatar'
+import { Badge } from '@/design-system/primitives/badge'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -43,12 +43,12 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Combobox } from '@/components/ui/combobox'
+} from '@/design-system/primitives/breadcrumb'
+import { Button } from '@/design-system/primitives/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/design-system/primitives/card'
+import { Checkbox } from '@/design-system/primitives/checkbox'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/design-system/primitives/collapsible'
+import { Combobox } from '@/design-system/primitives/combobox'
 import {
   CommandDialog,
   CommandEmpty,
@@ -57,7 +57,7 @@ import {
   CommandItem,
   CommandList,
   CommandShortcut,
-} from '@/components/ui/command'
+} from '@/design-system/primitives/command'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -66,18 +66,17 @@ import {
   ContextMenuSeparator,
   ContextMenuShortcut,
   ContextMenuTrigger,
-} from '@/components/ui/context-menu'
-import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
-import { DatePicker } from '@/components/ui/date-picker'
-import { DescriptionDetail, DescriptionItem, Descriptions, DescriptionTerm } from '@/components/ui/descriptions'
-import { EmptyState } from '@/components/ui/empty-state'
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
-import { List, ListItem, ListItemContent, ListItemDescription, ListItemLeading, ListItemTitle, ListItemTrailing } from '@/components/ui/list'
-import { Stat, StatGroup } from '@/components/ui/stat'
-import { Stepper } from '@/components/ui/stepper'
-import { Timeline, TimelineDescription, TimelineItem, TimelineTime, TimelineTitle } from '@/components/ui/timeline'
+} from '@/design-system/primitives/context-menu'
+import { DataTable, type DataTableColumn } from '@/design-system/primitives/data-table'
+import { DatePicker } from '@/design-system/primitives/date-picker'
+import { DescriptionDetail, DescriptionItem, Descriptions, DescriptionTerm } from '@/design-system/primitives/descriptions'
+import { EmptyState } from '@/design-system/primitives/empty-state'
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/design-system/primitives/hover-card'
+import { List, ListItem, ListItemContent, ListItemDescription, ListItemLeading, ListItemTitle, ListItemTrailing } from '@/design-system/primitives/list'
+import { Stat, StatGroup } from '@/design-system/primitives/stat'
+import { Stepper } from '@/design-system/primitives/stepper'
+import { Timeline, TimelineDescription, TimelineItem, TimelineTime, TimelineTitle } from '@/design-system/primitives/timeline'
 import {
-  ConfirmDialog,
   Dialog,
   DialogClose,
   DialogContent,
@@ -86,7 +85,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from '@/components/ui/dialog'
+} from '@/design-system/primitives/dialog'
+import { ConfirmDialog } from '@/design-system/patterns/confirm-dialog'
+import { PageHeader } from '@/design-system/patterns/page-header'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -94,10 +95,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Grid, GridItem } from '@/components/ui/grid'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+} from '@/design-system/primitives/dropdown-menu'
+import { Grid, GridItem } from '@/design-system/primitives/grid'
+import { Input } from '@/design-system/primitives/input'
+import { Label } from '@/design-system/primitives/label'
 import {
   Pagination,
   PaginationContent,
@@ -106,13 +107,13 @@ import {
   PaginationLink,
   PaginationNext,
   PaginationPrevious,
-} from '@/components/ui/pagination'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Progress } from '@/components/ui/progress'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
+} from '@/design-system/primitives/pagination'
+import { Popover, PopoverContent, PopoverTrigger } from '@/design-system/primitives/popover'
+import { Progress } from '@/design-system/primitives/progress'
+import { RadioGroup, RadioGroupItem } from '@/design-system/primitives/radio-group'
+import { ScrollArea, ScrollBar } from '@/design-system/primitives/scroll-area'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/design-system/primitives/select'
+import { Separator } from '@/design-system/primitives/separator'
 import {
   Sheet,
   SheetClose,
@@ -122,17 +123,17 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@/components/ui/sheet'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Slider } from '@/components/ui/slider'
-import { Spinner } from '@/components/ui/spinner'
-import { Switch } from '@/components/ui/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
-import { Toggle } from '@/components/ui/toggle'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+} from '@/design-system/primitives/sheet'
+import { Skeleton } from '@/design-system/primitives/skeleton'
+import { Slider } from '@/design-system/primitives/slider'
+import { Spinner } from '@/design-system/primitives/spinner'
+import { Switch } from '@/design-system/primitives/switch'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/design-system/primitives/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/design-system/primitives/tabs'
+import { Textarea } from '@/design-system/primitives/textarea'
+import { Toggle } from '@/design-system/primitives/toggle'
+import { ToggleGroup, ToggleGroupItem } from '@/design-system/primitives/toggle-group'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/design-system/primitives/tooltip'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { cn } from '@/lib/utils'
 
@@ -433,13 +434,15 @@ export function ComponentsPage() {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-h1 text-text">Components</h1>
-          <p className="text-body text-text-muted">
-            The starter's design tokens, UI primitives and states — a living style guide. The contract
-            behind it is <code>docs/Design-System.md</code>.
-          </p>
-        </div>
+        <PageHeader
+          title="Components"
+          subtitle={
+            <>
+              The starter's design tokens, UI primitives and states — a living style guide. The contract
+              behind it is <code>docs/Design-System.md</code>.
+            </>
+          }
+        />
 
         {/* Typography */}
         <Section

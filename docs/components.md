@@ -1,9 +1,21 @@
 # UI components
 
-Every primitive lives in `web/src/components/ui/` and is rendered, with
-its variants and states, on the **`/components`** route — the living
-style guide. Open that page first when you restyle the design system;
-it is the fastest way to see what a token change does.
+The frontend separates **UI** from **wiring**, in three layers:
+
+| Layer | Path | What it is |
+|---|---|---|
+| Primitives | `web/src/design-system/primitives/` | One component, one job, no app knowledge — `Button`, `Table`, `Dialog`, `Select`. The shadcn/ui shape: a headless primitive styled with Tailwind + CVA. |
+| Patterns | `web/src/design-system/patterns/` | A fixed composition of primitives for a job that repeats across pages — a page header, a paginated table, a stat tile, a confirm dialog. Still no data fetching. |
+| Shell | `web/src/design-system/shell/` | The frames routes live inside — the authenticated `AppShell`, the centred `AuthShell`, and the app-level `ErrorBoundary`. |
+
+A page (`web/src/pages/*.tsx`) owns the wiring: queries, mutations,
+form state, routing. It imports patterns first, primitives second, and
+reaches for a primitive directly only when no pattern fits.
+
+The primitives and patterns are rendered, with their variants and
+states, on the **`/components`** route — the living style guide. Open
+that page first when you restyle the design system; it is the fastest
+way to see what a token change does.
 
 The primitives follow the shadcn/ui pattern: a thin wrapper around a
 headless primitive (usually Radix) styled with Tailwind and CVA
@@ -84,6 +96,9 @@ intentional, and it is why the roles have their own names.
 
 ## Inventory
 
+Every file below is in `web/src/design-system/primitives/`. Import it as
+`@/design-system/primitives/<name>`.
+
 ### Layout & structure
 
 | Component | File | Notes |
@@ -121,8 +136,7 @@ intentional, and it is why the roles have their own names.
 
 | Component | File | Notes |
 |---|---|---|
-| `Dialog` | `dialog.tsx` | `role="dialog"`; closes on Escape and outside click; has `DialogClose` |
-| `ConfirmDialog` | `dialog.tsx` | `role="alertdialog"`; requires an explicit choice |
+| `Dialog` | `dialog.tsx` | `role="dialog"`; closes on Escape and outside click; has `DialogClose`. For a confirm, use the `ConfirmDialog` pattern. |
 | `Sheet` | `sheet.tsx` | Off-canvas drawer; `side` = top / bottom / left / right |
 | `DropdownMenu` | `dropdown-menu.tsx` | Includes `CheckboxItem` for toggles |
 | `ContextMenu` | `context-menu.tsx` | Right-click actions |
@@ -154,13 +168,34 @@ intentional, and it is why the roles have their own names.
 | `Spinner` | `spinner.tsx` | Indeterminate loading, sizes sm / default / lg |
 | `Skeleton` | `skeleton.tsx` | Loading placeholder |
 
-## Using the data table
+## The two DataTables — read this first
+
+The name `DataTable` is used twice, deliberately, and they are not
+interchangeable:
+
+| | `primitives/data-table.tsx` | `patterns/data-table.tsx` |
+|---|---|---|
+| Owns | client-side sorting, filtering, row selection, bulk actions, column visibility, and its own pager | the page furniture: card, toolbar slot, column set, loading / error / empty states, footer slot |
+| Data | the whole set is already in memory | one page of a server-paginated query |
+| Paging | internal, `pageSize` | external, via the `footer` slot (`PaginationBar`) |
+| Use when | a static or fully-loaded list on a showcase or settings page | a real list page whose query owns `page` / `per_page` |
+
+`pages/users.tsx` is the reference for the **pattern**: the page owns
+the query, passes `rows`, `loading`, `error`, `empty` and a
+`PaginationBar` footer, and the component renders the shell. The
+`/components` showcase exercises the **primitive**.
+
+Do not put the primitive inside the pattern, or vice versa. If a page
+needs server paging, use the pattern; if it needs multi-column sorting
+over an in-memory array, use the primitive.
+
+## Using the interactive DataTable
 
 `DataTable` is generic over the row type and needs no extra
 dependency. Describe your columns and pass the rows:
 
 ```tsx
-import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
+import { DataTable, type DataTableColumn } from '@/design-system/primitives/data-table'
 
 const columns: DataTableColumn<User>[] = [
   { id: 'name', header: 'Name', accessor: (u) => u.name, sortable: true,
@@ -211,12 +246,35 @@ const columns: DataTableColumn<User>[] = [
   the flex row has exactly two children and the icon stays vertically
   centred regardless of how many lines the text takes.
 
+## Patterns
+
+Each pattern is a composition with a narrow, fixed contract. None of
+them fetch data; the page passes state in.
+
+| Pattern | File | Contract |
+|---|---|---|
+| `PageHeader` | `page-header.tsx` | `h1` title, optional subtitle, optional right-aligned `actions`. The `h1` is how every E2E spec finds its page. |
+| `DataTable` | `data-table.tsx` | Page-level table: `toolbar`, `columns`, `rows`, `getRowId`, `loading`, `error`, `empty`, `footer`. Real `<table>` markup. |
+| `PaginationBar` | `pagination-bar.tsx` | "Page N of M" plus Previous / Next. The wording is asserted by E2E. |
+| `StatTile` | `stat-tile.tsx` | `micro` label, `stat` value, optional `hint` and `icon`, optional status `tone`. |
+| `FormField` | `form-field.tsx` | Label + control + hint/error, wiring `id`, `aria-invalid`, `aria-required` and `aria-describedby` onto the control. |
+| `ConfirmDialog` | `confirm-dialog.tsx` | `role="alertdialog"` confirm. Either `trigger` (uncontrolled, e.g. inside a row menu) or `open`/`onOpenChange` (controlled). |
+| `StatusPill` | `status-pill.tsx` | Maps a backend status string to a status triple; always renders the label, never colour alone. |
+
+`ConfirmDialog` used to live in `primitives/dialog.tsx`. It moved here
+because it composes the dialog primitive, a button and page copy — the
+primitive stays a single modal. The export name and props are
+backwards compatible; `pending` is new.
+
 ## Adding a component
 
-1. Create `web/src/components/ui/<name>.tsx` following the pattern of a
-   neighbour (headless primitive → `cn()` → CVA variants → named
-   exports).
-2. Add a section to `pages/components.tsx` rendering every variant.
-3. Add a Playwright case to `e2e/components.spec.ts` for its
-   interactive behaviour, and add the section title to the
-   `renders every section` list.
+1. **Primitive** — create `web/src/design-system/primitives/<name>.tsx`
+   following the pattern of a neighbour (headless primitive → `cn()` →
+   CVA variants → named exports). Add a section to `pages/components.tsx`
+   rendering every variant, a Playwright case in `e2e/components.spec.ts`,
+   and the section title to its `renders every section` list.
+2. **Pattern** — create `web/src/design-system/patterns/<name>.tsx`,
+   compose primitives, and make its first real use a page so it is
+   exercised end to end. Keep it free of queries.
+3. **Shell** — only for a new frame (a second layout, an admin-only
+   sidebar). These are routed from `main.tsx`.

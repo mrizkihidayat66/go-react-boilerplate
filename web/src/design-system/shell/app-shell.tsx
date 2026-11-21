@@ -1,13 +1,17 @@
-// The authenticated application shell: a collapsible sidebar for
-// navigation, a header with the user menu, and a scrollable main area.
-// Responsive: below md the sidebar becomes an overlay drawer.
+// The authenticated application shell — Design-System.md §7.7.
+//
+// A sidebar for navigation, a header with the user menu and theme toggle,
+// and a scrollable main area. Below `lg` the sidebar becomes an overlay
+// drawer. It renders the router's `<Outlet />`, so it is a layout route in
+// `main.tsx`, not a page component.
 
 import { Menu, Moon, Palette, Puzzle, ShieldCheck, Sun, UserCircle, Users, X } from 'lucide-react'
 import { useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
 
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { useAuth } from '@/auth/auth-context'
+import { Badge } from '@/design-system/primitives/badge'
+import { Button } from '@/design-system/primitives/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,8 +19,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { useAuth } from '@/auth/auth-context'
+} from '@/design-system/primitives/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { useTheme } from '@/lib/use-theme'
 
@@ -27,7 +30,7 @@ const navItems = [
   { to: '/patterns', label: 'Patterns', icon: Puzzle, adminOnly: false },
 ]
 
-export function AppLayout() {
+export function AppShell() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [sidebarOpen, setSidebarOpen] = useState(false)

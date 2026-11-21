@@ -6,11 +6,12 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { useAuth } from '@/auth/auth-context'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { api, ApiError } from '@/lib/api-client'
+import { Button } from '@/design-system/primitives/button'
+import { PageHeader } from '@/design-system/patterns/page-header'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/design-system/primitives/card'
+import { Input } from '@/design-system/primitives/input'
+import { Label } from '@/design-system/primitives/label'
+import { api, ApiError } from '@/lib/http'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { formatDate } from '@/lib/utils'
 
@@ -55,7 +56,7 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
+      <PageHeader title="Profile" />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

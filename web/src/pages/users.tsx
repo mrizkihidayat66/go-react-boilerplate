@@ -1,32 +1,43 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Loader2, MoreHorizontal, Plus, Search, Trash2 } from 'lucide-react'
+import { Loader2, MoreHorizontal, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { useAuth } from '@/auth/auth-context'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { ConfirmDialog, Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
+import { ConfirmDialog } from '@/design-system/patterns/confirm-dialog'
+import { DataTable, type DataTableColumn } from '@/design-system/patterns/data-table'
+import { FormField } from '@/design-system/patterns/form-field'
+import { PageHeader } from '@/design-system/patterns/page-header'
+import { PaginationBar } from '@/design-system/patterns/pagination-bar'
+import { StatusPill } from '@/design-system/patterns/status-pill'
+import { Badge } from '@/design-system/primitives/badge'
+import { Button } from '@/design-system/primitives/button'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { api, ApiError, type User, type UserPage } from '@/lib/api-client'
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/design-system/primitives/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/design-system/primitives/dropdown-menu'
+import { Input } from '@/design-system/primitives/input'
+import { Label } from '@/design-system/primitives/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/design-system/primitives/select'
+import type { User, UserPage } from '@/lib/api-types'
+import { api, ApiError } from '@/lib/http'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { formatDate } from '@/lib/utils'
+
+const PER_PAGE = 10
 
 // ---- List query state ----
 
@@ -61,7 +72,7 @@ export function UsersPage() {
       if (params.search) q.set('search', params.search)
       if (params.role) q.set('role', params.role)
       q.set('page', String(params.page))
-      q.set('per_page', '10')
+      q.set('per_page', String(PER_PAGE))
       return api.get<UserPage>(`/api/v1/users?${q.toString()}`)
     },
     placeholderData: keepPreviousData,
@@ -84,28 +95,90 @@ export function UsersPage() {
     },
   })
 
-  const setPage = (page: number) => setParams((p) => ({ ...p, page }))
+  const columns: DataTableColumn<User>[] = [
+    { id: 'name', header: 'Name', cell: (u) => <span className="font-medium">{u.name}</span> },
+    { id: 'email', header: 'Email', cell: (u) => <span className="text-text-muted">{u.email}</span> },
+    {
+      id: 'role',
+      header: 'Role',
+      cell: (u) => (
+        <Badge variant={u.role === 'admin' ? 'default' : 'secondary'} className="capitalize">
+          {u.role}
+        </Badge>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (u) => (
+        <StatusPill
+          status={u.is_active ? 'active' : 'disabled'}
+          label={u.is_active ? 'Active' : 'Disabled'}
+        />
+      ),
+    },
+    {
+      id: 'created',
+      header: 'Created',
+      hideBelow: 'md',
+      cell: (u) => <span className="text-text-muted">{formatDate(u.created_at)}</span>,
+    },
+    {
+      id: 'actions',
+      header: <span className="sr-only">Actions</span>,
+      headClassName: 'w-10',
+      cell: (u) => (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label={`Actions for ${u.name}`}>
+              <MoreHorizontal className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => setEditing(u)}>Edit</DropdownMenuItem>
+            <ConfirmDialog
+              trigger={
+                <DropdownMenuItem
+                  variant="destructive"
+                  className="w-full justify-start"
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  <Trash2 className="size-4" />
+                  Delete
+                </DropdownMenuItem>
+              }
+              title={`Delete ${u.name}?`}
+              description="This permanently removes the user and signs them out everywhere. This action cannot be undone."
+              confirmLabel="Delete"
+              onConfirm={() => remove.mutate(u.id)}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ),
+    },
+  ]
+
+  const data = list.data
+  const hasFilters = Boolean(params.search || params.role)
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
-          <p className="text-muted-foreground text-sm">
-            {list.data ? `${list.data.total} total` : 'Manage user accounts.'}
-          </p>
-        </div>
-        <Button onClick={() => setCreating(true)}>
-          <Plus className="size-4" />
-          New user
-        </Button>
-      </div>
+      <PageHeader
+        title="Users"
+        subtitle={data ? `${data.total} total` : 'Manage user accounts.'}
+        actions={
+          <Button onClick={() => setCreating(true)}>
+            <Plus className="size-4" />
+            New user
+          </Button>
+        }
+      />
 
-      <Card>
-        <CardHeader>
+      <DataTable
+        toolbar={
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="relative flex-1">
-              <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+              <Search className="text-text-muted absolute top-1/2 left-3 size-4 -translate-y-1/2" />
               <Input
                 placeholder="Search name or email…"
                 className="pl-9"
@@ -116,7 +189,9 @@ export function UsersPage() {
             </div>
             <Select
               value={params.role || 'all'}
-              onValueChange={(v) => setParams({ ...emptyParams, search: params.search, role: v === 'all' ? '' : v })}
+              onValueChange={(v) =>
+                setParams({ ...emptyParams, search: params.search, role: v === 'all' ? '' : v })
+              }
             >
               <SelectTrigger className="sm:w-40" aria-label="Filter by role">
                 <SelectValue placeholder="All roles" />
@@ -128,132 +203,52 @@ export function UsersPage() {
               </SelectContent>
             </Select>
           </div>
-        </CardHeader>
-        <CardContent>
-          {/* Loading state */}
-          {list.isPending && (
-            <div className="space-y-2">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
-          )}
-
-          {/* Error state */}
-          {list.isError && (
+        }
+        columns={columns}
+        rows={data?.users ?? []}
+        getRowId={(u) => u.id}
+        loading={list.isPending}
+        rowClassName={() => (list.isPlaceholderData ? 'opacity-60' : undefined)}
+        error={
+          list.isError ? (
             <div className="text-destructive flex flex-col items-center gap-3 py-10 text-sm">
               <p>Could not load users.</p>
               <Button variant="outline" size="sm" onClick={() => list.refetch()}>
                 Retry
               </Button>
             </div>
-          )}
-
-          {/* Empty state */}
-          {list.data && list.data.users.length === 0 && (
-            <div className="text-muted-foreground flex flex-col items-center gap-2 py-10 text-sm">
-              <p>No users found.</p>
-              {(params.search || params.role) && (
-                <Button variant="outline" size="sm" onClick={() => { setSearchInput(''); setParams(emptyParams) }}>
-                  Clear filters
-                </Button>
-              )}
-            </div>
-          )}
-
-          {/* Data */}
-          {list.data && list.data.users.length > 0 && (
-            <>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="hidden md:table-cell">Created</TableHead>
-                    <TableHead className="w-10" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {list.data.users.map((u) => (
-                    <TableRow key={u.id} className={list.isPlaceholderData ? 'opacity-60' : undefined}>
-                      <TableCell className="font-medium">{u.name}</TableCell>
-                      <TableCell className="text-muted-foreground">{u.email}</TableCell>
-                      <TableCell>
-                        <Badge variant={u.role === 'admin' ? 'default' : 'secondary'} className="capitalize">
-                          {u.role}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        {u.is_active ? (
-                          <Badge variant="success">Active</Badge>
-                        ) : (
-                          <Badge variant="destructive">Disabled</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-muted-foreground hidden md:table-cell">
-                        {formatDate(u.created_at)}
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" aria-label={`Actions for ${u.name}`}>
-                              <MoreHorizontal className="size-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => setEditing(u)}>Edit</DropdownMenuItem>
-                            <ConfirmDialog
-                              trigger={
-                                <DropdownMenuItem variant="destructive" className="w-full justify-start" onSelect={(e) => e.preventDefault()}>
-                                  <Trash2 className="size-4" />
-                                  Delete
-                                </DropdownMenuItem>
-                              }
-                              title={`Delete ${u.name}?`}
-                              description="This permanently removes the user and signs them out everywhere. This action cannot be undone."
-                              confirmLabel="Delete"
-                              onConfirm={() => remove.mutate(u.id)}
-                            />
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-
-              {/* Pagination */}
-              <div className="flex items-center justify-between pt-4">
-                <p className="text-muted-foreground text-sm">
-                  Page {list.data.page} of {list.data.total_pages || 1}
-                </p>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={list.data.page <= 1 || list.isPlaceholderData}
-                    onClick={() => setPage(list.data!.page - 1)}
-                  >
-                    <ChevronLeft className="size-4" />
-                    Previous
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={list.data.page >= list.data.total_pages || list.isPlaceholderData}
-                    onClick={() => setPage(list.data!.page + 1)}
-                  >
-                    Next
-                    <ChevronRight className="size-4" />
-                  </Button>
-                </div>
-              </div>
-            </>
-          )}
-        </CardContent>
-      </Card>
+          ) : undefined
+        }
+        empty={
+          <div className="text-text-muted flex flex-col items-center gap-2 py-10 text-sm">
+            <p>No users found.</p>
+            {hasFilters && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearchInput('')
+                  setParams(emptyParams)
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
+          </div>
+        }
+        footer={
+          data && data.users.length > 0 ? (
+            <PaginationBar
+              page={data.page}
+              perPage={data.per_page}
+              total={data.total}
+              totalPages={data.total_pages}
+              busy={list.isPlaceholderData}
+              onPageChange={(page) => setParams((p) => ({ ...p, page }))}
+            />
+          ) : null
+        }
+      />
 
       <UserFormDialog open={creating} onOpenChange={setCreating} mode="create" />
       {editing && (
@@ -387,42 +382,35 @@ function UserFormDialog({
         </DialogHeader>
 
         <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4" noValidate>
-          <div className="space-y-2">
-            <Label htmlFor="user-name">Name</Label>
-            <Input id="user-name" {...form.register('name')} />
-            {form.formState.errors.name && (
-              <p className="text-destructive text-sm">{form.formState.errors.name.message}</p>
-            )}
-          </div>
+          <FormField id="user-name" label="Name" error={form.formState.errors.name?.message}>
+            <Input {...form.register('name')} />
+          </FormField>
 
-          <div className="space-y-2">
-            <Label htmlFor="user-email">Email</Label>
-            <Input id="user-email" type="email" {...form.register('email')} />
-            {form.formState.errors.email && (
-              <p className="text-destructive text-sm">{form.formState.errors.email.message}</p>
-            )}
-          </div>
+          <FormField id="user-email" label="Email" error={form.formState.errors.email?.message}>
+            <Input type="email" {...form.register('email')} />
+          </FormField>
 
-          <div className="space-y-2">
-            <Label htmlFor="user-password">
-              {mode === 'create' ? 'Password' : 'New password'}
-            </Label>
+          <FormField
+            id="user-password"
+            label={mode === 'create' ? 'Password' : 'New password'}
+            hint={mode === 'edit' ? 'Leave blank to keep the current password.' : undefined}
+            error={form.formState.errors.password?.message}
+          >
             <Input
-              id="user-password"
               type="password"
               autoComplete="new-password"
               placeholder={mode === 'edit' ? 'Leave blank to keep current' : undefined}
               {...form.register('password')}
             />
-            {form.formState.errors.password && (
-              <p className="text-destructive text-sm">{form.formState.errors.password.message}</p>
-            )}
-          </div>
+          </FormField>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Role</Label>
-              <Select value={form.watch('role')} onValueChange={(v) => form.setValue('role', v as 'user' | 'admin')}>
+              <Select
+                value={form.watch('role')}
+                onValueChange={(v) => form.setValue('role', v as 'user' | 'admin')}
+              >
                 <SelectTrigger aria-label="Role">
                   <SelectValue />
                 </SelectTrigger>

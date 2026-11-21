@@ -134,7 +134,7 @@ CSRF: mutations must echo the `csrf_token` cookie (an HMAC of the
 session token under `SESSION_SECRET`) in the `X-CSRF-Token` header.
 Cross-site attackers can make a browser *send* cookies but never
 *read* them, which is what the check relies on. The SPA does this
-automatically (`web/src/lib/api-client.ts`).
+automatically (`web/src/lib/http.ts`).
 
 ### The first user becomes admin
 
@@ -154,20 +154,53 @@ messages aligned when you change one.
 
 ### Frontend structure
 
+The frontend separates **UI** from **wiring**. UI is code that renders
+the same thing for any app: primitives, patterns and shells. Wiring is
+code that knows this app: queries, mutations, form state, routes.
+
 ```
 web/src/
-  main.tsx              router + providers, protected routes
-  auth/auth-context.tsx session state as a TanStack Query entry
-  components/           app layout + shadcn-style ui primitives
-    ui/                 the primitives (see docs/components.md)
-    ui/data-table.tsx   the interactive table (sort/filter/select/page)
-  pages/                one file per route
-  lib/                  api client (CSRF, error normalization), utils
+  main.tsx                    router + providers, protected routes
+  auth/auth-context.tsx       session state as a TanStack Query entry
+  design-system/
+    primitives/               one component, one job (45 files)
+    patterns/                 fixed compositions of primitives
+    shell/                    AppShell, AuthShell, ErrorBoundary
+  pages/                      one file per route — owns the wiring
+  lib/
+    http.ts                   transport: request(), ApiError, FieldErrors
+    api-types.ts              shared response shapes (User, UserPage)
+    utils.ts                  cn(), formatDate()
+    use-theme.ts              .dark class on <html>
+    use-document-title.ts     per-route <title>
 ```
 
-The primitive inventory lives in [components.md](components.md) — that
-file, not this one, is the reference for what UI building blocks exist
-and how to add one.
+**Primitives vs patterns.** A primitive is a single component with a
+single job and no app knowledge — `Button`, `Table`, `Dialog`. A
+pattern is a fixed composition that repeats across pages — `PageHeader`,
+`DataTable` (the page-level one), `PaginationBar`, `StatTile`,
+`FormField`, `ConfirmDialog`, `StatusPill`. Neither layer fetches: a
+page passes state in and takes callbacks out.
+
+The full inventory and the patterns' contracts live in
+[components.md](components.md) — that file, not this one, is the
+reference for what UI building blocks exist and how to add one. The
+tokens behind them are the contract in
+[Design-System.md](Design-System.md).
+
+**`lib/http.ts` vs `lib/api-types.ts`.** `http.ts` is pure transport: a
+fetch wrapper, cookie-based CSRF, and `ApiError` with `.fieldErrors`. It
+knows nothing about users. Response shapes are data, not transport, so
+they sit in `api-types.ts`. When a feature folder lands
+(`features/users/`, a later phase) `User` and `UserPage` move into
+`features/users/api.ts`; keeping them out of `http.ts` now means that
+move touches no infrastructure.
+
+The error boundary lives in `design-system/shell/` because it is
+app-level UI: it renders a full-page recovery screen built from the
+same tokens as the rest of the shell, and it is mounted once in
+`main.tsx` around the providers. `lib/` is for code with no UI; a
+component that renders a page does not belong there.
 
 Conventions:
 
@@ -177,9 +210,11 @@ Conventions:
 - **Forms with react-hook-form + zod**, server field errors mapped
   back onto inputs (`form.setError`), so client and server errors land
   in the same place.
-- **The API client is one file** (`lib/api-client.ts`): fetch wrapper,
-  cookie-based CSRF, `ApiError` with `.fieldErrors`. Adding an
-  endpoint = adding a typed function.
+- **Transport and types are separate files.** `lib/http.ts` is the
+  fetch wrapper, cookie-based CSRF and `ApiError` with `.fieldErrors`;
+  `lib/api-types.ts` holds the response shapes. Adding an endpoint =
+  adding a typed call on `api` plus a type in `api-types.ts` (or, from
+  the feature phase on, in the feature's `api.ts`).
 - **Dark mode via a `.dark` class** on `<html>`: `public/theme-init.js`
   applies the persisted/system choice before first paint (external
   file, so the production CSP allows it); `lib/use-theme.ts` keeps
@@ -228,7 +263,8 @@ Say you add `projects`. The path, end to end:
 3. `internal/services/projects.go` — queries + rules + domain errors.
 4. `internal/httpapi/handlers_projects.go` — DTOs + handlers; register
    routes in `router.go`.
-5. `web/src/lib/api-client.ts` — types + endpoints.
+5. `web/src/lib/api-types.ts` — response shapes. `lib/http.ts` already
+   gives you `api.get` / `post` / `put` / `delete`.
 6. `web/src/pages/projects.tsx` — the page; add it to the router.
 7. Tests: service test (hermetic in-memory DB), router test if the
    HTTP shape is interesting, E2E for the user journey.

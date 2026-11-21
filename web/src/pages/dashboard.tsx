@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/auth-context'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
-import { api, type UserPage } from '@/lib/api-client'
+import { PageHeader } from '@/design-system/patterns/page-header'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/design-system/primitives/card'
+import { Skeleton } from '@/design-system/primitives/skeleton'
+import type { UserPage } from '@/lib/api-types'
+import { api } from '@/lib/http'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { formatDate } from '@/lib/utils'
 
@@ -23,10 +25,7 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-        <p className="text-muted-foreground text-sm">Signed in as {user?.email}</p>
-      </div>
+      <PageHeader title="Dashboard" subtitle={<>Signed in as {user?.email}</>} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card>
