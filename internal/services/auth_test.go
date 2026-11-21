@@ -2,11 +2,13 @@ package services
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
 
+	"github.com/mrizkihidayat66/go-react-boilerplate/internal/database"
 	"github.com/mrizkihidayat66/go-react-boilerplate/internal/models"
 	"github.com/mrizkihidayat66/go-react-boilerplate/internal/testutil"
 )
@@ -15,6 +17,33 @@ import (
 func newTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewDB(t)
+}
+
+// newFileTestDB opens a migrated SQLite database backed by a temp file
+// with the production pragmas (WAL, busy_timeout, foreign_keys).
+//
+// Concurrency tests need it: in-memory SQLite gives every pooled
+// connection its own private database, so goroutines never contend and a
+// race test would pass without testing anything. A file makes connections
+// share one database the way a deployed server's do.
+func newFileTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	dsn := filepath.Join(t.TempDir(), "test.db")
+	db, err := database.Open("sqlite", dsn, 8, 8)
+	if err != nil {
+		t.Fatalf("open file sqlite: %v", err)
+	}
+	// Close before the temp dir is removed: Windows refuses to delete a
+	// file that is still open.
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	if err := database.Migrate(context.Background(), db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return db
 }
 
 // seedUser creates a user directly through the service (first user

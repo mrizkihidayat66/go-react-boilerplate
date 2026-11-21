@@ -181,6 +181,11 @@ func (s *AuthService) LogoutAll(ctx context.Context, userID uint) error {
 // ChangePassword verifies the current password, updates the hash and
 // revokes all other sessions (a fresh one is issued by the handler).
 func (s *AuthService) ChangePassword(ctx context.Context, userID uint, currentPassword, newPassword string) error {
+	// bcrypt rejects inputs over 72 bytes with a non-domain error, which
+	// would surface as a 500; report it as a field error instead.
+	if err := ValidatePasswordLength("new_password", newPassword); err != nil {
+		return err
+	}
 	var u models.User
 	if err := s.db.WithContext(ctx).First(&u, userID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

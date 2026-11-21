@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,7 +18,7 @@ import (
 type createUserRequest struct {
 	Name     string `json:"name" validate:"required,min=2,max=255"`
 	Email    string `json:"email" validate:"required,email,max=255"`
-	Password string `json:"password" validate:"required,min=8,max=72"`
+	Password string `json:"password" validate:"required,min=8,maxbytes=72"`
 	Role     string `json:"role" validate:"omitempty,oneof=user admin"`
 	IsActive *bool  `json:"is_active"`
 }
@@ -29,7 +30,7 @@ type updateUserRequest struct {
 	Email    *string `json:"email" validate:"omitempty,email,max=255"`
 	Role     *string `json:"role" validate:"omitempty,oneof=user admin"`
 	IsActive *bool   `json:"is_active"`
-	Password *string `json:"password" validate:"omitempty,min=8,max=72"`
+	Password *string `json:"password" validate:"omitempty,min=8,maxbytes=72"`
 }
 
 // userPage is the list response envelope with pagination metadata.
@@ -47,14 +48,12 @@ type userPage struct {
 // ?page= and ?per_page= query parameters.
 func (a *API) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	page, _ := strconv.Atoi(q.Get("page"))
-	perPage, _ := strconv.Atoi(q.Get("per_page"))
 
 	result, err := a.users.List(r.Context(), services.ListQuery{
 		Search:  strings.TrimSpace(q.Get("search")),
 		Role:    q.Get("role"),
-		Page:    page,
-		PerPage: perPage,
+		Page:    queryInt(q.Get("page")),
+		PerPage: queryInt(q.Get("per_page")),
 	})
 	if err != nil {
 		writeError(w, r, err)
@@ -178,6 +177,19 @@ func (a *API) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// queryInt parses a pagination query parameter. A syntax error (including
+// an absent parameter) yields 0, which the service treats as "use the
+// default". A range error still carries a saturated value (MaxInt or
+// MinInt), which is passed through so the service clamps it — returning 0
+// instead would quietly serve page 1 to a request for an absurd page.
+func queryInt(raw string) int {
+	n, err := strconv.Atoi(raw)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return 0
+	}
+	return n
 }
 
 // userIDParam parses and validates the {id} route parameter.

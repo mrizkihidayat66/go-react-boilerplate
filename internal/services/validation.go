@@ -1,6 +1,7 @@
 package services
 
 import (
+	"reflect"
 	"strings"
 
 	"github.com/go-playground/validator/v10"
@@ -13,19 +14,39 @@ type Validator = validator.Validate
 // Struct tags (validate:"required,email") live on request DTOs in the
 // httpapi package; this is the Go counterpart of Laravel's Validator and
 // intentionally keeps rules next to the data they check.
+//
+// The tag-name function makes every reported field the struct field's
+// JSON name, so a 422 for changePasswordRequest says "new_password"
+// rather than "newpassword" — the same key the frontend form maps back
+// onto its input. Fields without a JSON tag fall back to the lowercased
+// Go name.
 func NewValidator() *Validator {
-	return validator.New()
+	v := validator.New()
+	v.RegisterTagNameFunc(func(fld reflect.StructField) string {
+		name := strings.SplitN(fld.Tag.Get("json"), ",", 2)[0]
+		if name == "" || name == "-" {
+			return strings.ToLower(fld.Name)
+		}
+		return name
+	})
+	// `max` counts runes, but bcrypt's limit is bytes: 40 "é" is 40 runes
+	// and 80 bytes. Password DTOs use maxbytes=72 so an over-long
+	// password is a 422 instead of failing inside bcrypt as a 500.
+	v.RegisterValidation("maxbytes", func(fl validator.FieldLevel) bool {
+		return len(fl.Field().String()) <= maxPasswordBytes
+	})
+	return v
 }
 
 // FieldErrors converts go-playground validation failures into the
-// map[string][]string shape the API returns. Field names come straight
-// from the struct (they match the JSON names used by the frontend).
+// map[string][]string shape the API returns. Field names come from the
+// validator's tag-name function (see NewValidator), so they are the JSON
+// names the client sent.
 func FieldErrors(err error) map[string][]string {
 	out := map[string][]string{}
 	if ve, ok := err.(validator.ValidationErrors); ok {
 		for _, fe := range ve {
-			field := strings.ToLower(fe.Field())
-			out[field] = append(out[field], messageForTag(fe))
+			out[fe.Field()] = append(out[fe.Field()], messageForTag(fe))
 		}
 	}
 	return out
@@ -45,9 +66,29 @@ func messageForTag(fe validator.FieldError) string {
 		return "Must be at least " + fe.Param() + " characters."
 	case "max":
 		return "Must be at most " + fe.Param() + " characters."
+	case "maxbytes":
+		return "Must be at most " + fe.Param() + " bytes."
 	case "oneof":
 		return "Invalid value."
 	default:
 		return "Failed validation (" + fe.Tag() + ")."
 	}
+}
+
+// maxPasswordBytes is bcrypt's input limit. It is a byte limit, not a
+// rune limit: "é" is one rune and two bytes in UTF-8, so 40 accented
+// characters fit the `max=72` tag and still make HashPassword fail.
+const maxPasswordBytes = 72
+
+// ValidatePasswordLength rejects a password bcrypt cannot hash, as a
+// field error instead of the opaque error bcrypt returns (which the API
+// would map to a 500). field is the JSON name to report, so the 422 keys
+// agree with the DTO: "password" or "new_password".
+func ValidatePasswordLength(field, password string) error {
+	if len(password) > maxPasswordBytes {
+		return &ValidationError{Fields: map[string][]string{
+			field: {"Must be at most 72 bytes."},
+		}}
+	}
+	return nil
 }
