@@ -5,8 +5,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { Toaster } from 'sonner'
 
 import { AuthProvider, useAuth } from '@/auth/auth-context'
-import { AppLayout } from '@/components/app-layout'
-import { ErrorBoundary } from '@/components/error-boundary'
+import { AppShell } from '@/design-system/shell/app-shell'
+import { ErrorBoundary } from '@/design-system/shell/error-boundary'
 import { DashboardPage } from '@/pages/dashboard'
 import { LoginPage } from '@/pages/login'
 import { NotFoundPage } from '@/pages/not-found'
@@ -18,7 +18,7 @@ import './index.css'
 // table, dialogs and select primitives that the login/dashboard flow
 // never needs. Everything else ships in the main bundle.
 const UsersPage = lazy(() =>
-  import('@/pages/users').then((m) => ({ default: m.UsersPage })),
+  import('@/features/users/UsersPage').then((m) => ({ default: m.UsersPage })),
 )
 const ComponentsPage = lazy(() =>
   import('@/pages/components').then((m) => ({ default: m.ComponentsPage })),
@@ -85,7 +85,7 @@ function AppRoutes() {
       <Route
         element={
           <RequireAuth>
-            <AppLayout />
+            <AppShell />
           </RequireAuth>
         }
       >

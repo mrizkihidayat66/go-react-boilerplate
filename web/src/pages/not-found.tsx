@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 
-import { Button } from '@/components/ui/button'
+import { Button } from '@/design-system/primitives/button'
 import { useDocumentTitle } from '@/lib/use-document-title'
 
 // Rendered for unknown URLs. Kept outside the auth redirect so it works

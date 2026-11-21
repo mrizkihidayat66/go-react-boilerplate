@@ -5,9 +5,9 @@
 import { CalendarDays } from 'lucide-react'
 import * as React from 'react'
 
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Button } from '@/design-system/primitives/button'
+import { Input } from '@/design-system/primitives/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/design-system/primitives/popover'
 import { cn } from '@/lib/utils'
 
 interface DatePickerProps {

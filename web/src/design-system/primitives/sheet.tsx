@@ -23,7 +23,7 @@ function SheetOverlay({ className, ...props }: React.ComponentProps<typeof Dialo
 }
 
 const sheetVariants = cva(
-  'bg-background fixed z-50 gap-4 border p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500',
+  'bg-background fixed z-50 gap-4 border p-6 shadow-lg transition ease-[var(--ease-inout)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-[var(--dur-base)] data-[state=open]:duration-[var(--dur-theme)]',
   {
     variants: {
       side: {

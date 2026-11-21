@@ -19,7 +19,10 @@ const RadioGroupItem = React.forwardRef<
   <RadioGroupPrimitive.Item
     ref={ref}
     className={cn(
-      'border-primary text-primary ring-offset-background focus-visible:ring-ring aspect-square size-4 rounded-full border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
+      // `text-accent-fill` colours the indicator dot, not text. `border-primary`
+      // on `--accent-fill` is 3.18:1 against the dark surface, which clears the
+      // 3:1 UI minimum that 1.4.11 requires for a graphic (Design-System §8).
+      'border-primary text-accent-fill ring-offset-background focus-visible:ring-ring aspect-square size-4 rounded-full border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
       className,
     )}
     {...props}

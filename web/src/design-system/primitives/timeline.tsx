@@ -12,8 +12,10 @@ function Timeline({ className, ...props }: React.ComponentProps<'ol'>) {
 const dotVariants = {
   default: 'border-border bg-background',
   primary: 'border-primary bg-primary',
-  success: 'border-green-600 bg-green-600 dark:border-green-500 dark:bg-green-500',
-  destructive: 'border-destructive bg-destructive',
+  success: 'border-status-success bg-status-success',
+  warning: 'border-status-warning bg-status-warning',
+  info: 'border-status-info bg-status-info',
+  destructive: 'border-status-danger bg-status-danger',
   muted: 'border-border bg-muted',
 } as const
 
@@ -36,7 +38,9 @@ function TimelineItem({
           className={cn(
             'z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 [&>svg]:size-3',
             dotVariants[variant],
-            variant !== 'default' && variant !== 'muted' && 'text-white',
+            // Icon sits on the status fill: use the page background so it
+            // inverts with the theme instead of vanishing in dark mode.
+            variant !== 'default' && variant !== 'muted' && 'text-background',
           )}
         >
           {icon}

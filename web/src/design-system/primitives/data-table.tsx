@@ -14,8 +14,8 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Settings2, X } from 'lucide-react'
 import * as React from 'react'
 
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import { Button } from '@/design-system/primitives/button'
+import { Checkbox } from '@/design-system/primitives/checkbox'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -23,10 +23,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+} from '@/design-system/primitives/dropdown-menu'
+import { Input } from '@/design-system/primitives/input'
+import { Skeleton } from '@/design-system/primitives/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/design-system/primitives/table'
 import { cn } from '@/lib/utils'
 
 export type SortDirection = 'asc' | 'desc'

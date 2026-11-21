@@ -29,7 +29,9 @@ function Stepper({ steps, current, className, ...props }: React.ComponentProps<'
                 className={cn(
                   'flex size-8 shrink-0 items-center justify-center rounded-full border-2 text-sm font-medium',
                   done && 'border-primary bg-primary text-primary-foreground',
-                  active && 'border-primary text-primary',
+                  // `accent-text`: this is the step NUMBER, i.e. text.
+                  // --primary is a fill and measures 3.18:1 as text in dark.
+                  active && 'border-primary text-accent-text',
                   !done && !active && 'border-border text-muted-foreground',
                 )}
               >

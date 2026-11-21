@@ -5,7 +5,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext } from 'react'
 
-import { api, type User } from '@/lib/api-client'
+import type { User } from '@/features/users/api'
+import { api } from '@/lib/http'
 
 interface AuthValue {
   /** The logged-in user, or null once the check has completed. */

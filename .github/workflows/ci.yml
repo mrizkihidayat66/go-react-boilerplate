@@ -16,5 +16,7 @@ jobs:
       - run: go test ./internal/...
       - run: npm --prefix web run typecheck
       - run: npm --prefix web run build   # E2E serves this build
+      # Must come after the SPA build: it reads the compiled stylesheet.
+      - run: npm run check:utilities
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e

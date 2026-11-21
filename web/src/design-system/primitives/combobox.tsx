@@ -1,9 +1,9 @@
 import { Check, ChevronsUpDown } from 'lucide-react'
 import * as React from 'react'
 
-import { Button } from '@/components/ui/button'
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Button } from '@/design-system/primitives/button'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/design-system/primitives/command'
+import { Popover, PopoverContent, PopoverTrigger } from '@/design-system/primitives/popover'
 import { cn } from '@/lib/utils'
 
 export interface ComboboxOption {
