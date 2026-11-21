@@ -336,8 +336,9 @@ output as a declaration.
 
 `var(--x, fallback)` is not reported — it has a value even when `--x` is
 missing. Properties a library sets at runtime are listed in `RUNTIME_VARS`
-at the top of the script (currently the two Radix Select trigger
-variables); keep that list as short as the allowlist.
+at the top of the script — currently the two Radix Select trigger sizes and
+the Radix Accordion content height. Keep that list as short as the class
+allowlist.
 
 ### What it checks, and what it does not
 
