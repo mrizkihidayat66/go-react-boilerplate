@@ -70,7 +70,7 @@ func TestCreateInactiveUser(t *testing.T) {
 func TestCreateDuplicateEmail(t *testing.T) {
 	db := newTestDB(t)
 	svc := NewUserService(db)
-	seedUser(t, db, "Ada", "ada@example.com", "password123")
+	seedUser(t, db, "Ada", "ada@example.com")
 
 	_, err := svc.Create(context.Background(), CreateUserInput{
 		Name: "Impostor", Email: "ada@example.com", Password: "password123", IsActive: true,
@@ -92,7 +92,7 @@ func TestListSearchAndPagination(t *testing.T) {
 	db := newTestDB(t)
 	svc := NewUserService(db)
 	for _, name := range []string{"Ada", "Grace", "Linus", "Margaret"} {
-		seedUser(t, db, name, name+"@example.com", "password123")
+		seedUser(t, db, name, name+"@example.com")
 	}
 
 	// All users, newest first.
@@ -128,8 +128,8 @@ func TestListSearchAndPagination(t *testing.T) {
 
 func TestUpdateGuards(t *testing.T) {
 	db := newTestDB(t)
-	admin := seedUser(t, db, "Ada", "ada@example.com", "password123") // admin (first)
-	user := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	admin := seedUser(t, db, "Ada", "ada@example.com") // admin (first)
+	user := seedUser(t, db, "Grace", "grace@example.com")
 	svc := NewUserService(db)
 
 	// The only admin cannot demote themselves.
@@ -168,7 +168,7 @@ func TestUpdateGuards(t *testing.T) {
 
 func TestLastAdminProtection(t *testing.T) {
 	db := newTestDB(t)
-	admin := seedUser(t, db, "Ada", "ada@example.com", "password123")
+	admin := seedUser(t, db, "Ada", "ada@example.com")
 	svc := NewUserService(db)
 
 	// Admin promotes a second user, then demotes themselves — allowed
@@ -210,8 +210,8 @@ func TestLastAdminProtection(t *testing.T) {
 // succeeded and left the system with no administrator.
 func TestDeleteLastAdminRefused(t *testing.T) {
 	db := newTestDB(t)
-	admin := seedUser(t, db, "Ada", "ada@example.com", "password123") // first user: admin
-	bystander := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	admin := seedUser(t, db, "Ada", "ada@example.com") // first user: admin
+	bystander := seedUser(t, db, "Grace", "grace@example.com")
 	svc := NewUserService(db)
 
 	err := svc.Delete(context.Background(), bystander.ID, admin.ID)
@@ -234,12 +234,14 @@ func TestConcurrentAdminDeletesKeepOneAdmin(t *testing.T) {
 	// both admins in 20/20 rounds while the transactional version never
 	// did. A sleep in a query hook is test-only instrumentation — the
 	// production code is unchanged.
-	db.Callback().Query().After("gorm:query").Register("test:slow_user_count", func(tx *gorm.DB) {
+	if err := db.Callback().Query().After("gorm:query").Register("test:slow_user_count", func(tx *gorm.DB) {
 		if strings.Contains(strings.ToUpper(tx.Statement.SQL.String()), "COUNT(") {
 			time.Sleep(150 * time.Millisecond)
 		}
-	})
-	first := seedUser(t, db, "Ada", "ada@example.com", "password123")
+	}); err != nil {
+		t.Fatalf("register slow-count callback: %v", err)
+	}
+	first := seedUser(t, db, "Ada", "ada@example.com")
 	svc := NewUserService(db)
 	second, err := svc.Create(context.Background(), CreateUserInput{
 		Name: "Grace", Email: "grace@example.com", Password: "password123",
@@ -317,8 +319,8 @@ func TestConcurrentFirstRegistrationsCreateOneAdmin(t *testing.T) {
 // password — otherwise a stolen session survives the reset.
 func TestAdminPasswordResetRevokesSessions(t *testing.T) {
 	db := newTestDB(t)
-	admin := seedUser(t, db, "Ada", "ada@example.com", "password123") // first user: admin
-	user := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	admin := seedUser(t, db, "Ada", "ada@example.com") // first user: admin
+	user := seedUser(t, db, "Grace", "grace@example.com")
 	auth := NewAuthService(db, time.Hour)
 	svc := NewUserService(db)
 
@@ -334,10 +336,10 @@ func TestAdminPasswordResetRevokesSessions(t *testing.T) {
 		t.Fatalf("admin password reset: %v", err)
 	}
 
-	if _, _, err := auth.Resolve(context.Background(), token); err != ErrUnauthorized {
+	if _, _, err := auth.Resolve(context.Background(), token); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("old session after admin reset: got %v, want ErrUnauthorized", err)
 	}
-	if _, _, err := auth.Login(context.Background(), "grace@example.com", "password123"); err != ErrInvalidCredentials {
+	if _, _, err := auth.Login(context.Background(), "grace@example.com", "password123"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("old password: got %v, want ErrInvalidCredentials", err)
 	}
 	if _, _, err := auth.Login(context.Background(), "grace@example.com", "newpassword456"); err != nil {
@@ -347,8 +349,8 @@ func TestAdminPasswordResetRevokesSessions(t *testing.T) {
 
 func TestDeleteUser(t *testing.T) {
 	db := newTestDB(t)
-	admin := seedUser(t, db, "Ada", "ada@example.com", "password123")
-	user := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	admin := seedUser(t, db, "Ada", "ada@example.com")
+	user := seedUser(t, db, "Grace", "grace@example.com")
 	svc := NewUserService(db)
 
 	if err := svc.Delete(context.Background(), admin.ID, user.ID); err != nil {
@@ -361,8 +363,8 @@ func TestDeleteUser(t *testing.T) {
 
 func TestUpdateEmailConflict(t *testing.T) {
 	db := newTestDB(t)
-	admin := seedUser(t, db, "Ada", "ada@example.com", "password123")
-	user := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	admin := seedUser(t, db, "Ada", "ada@example.com")
+	user := seedUser(t, db, "Grace", "grace@example.com")
 	svc := NewUserService(db)
 
 	_, err := svc.Update(context.Background(), admin.ID, user.ID, UpdateUserInput{
@@ -405,8 +407,8 @@ func TestCreateRejectsWhitespaceOnlyName(t *testing.T) {
 
 func TestUpdateRejectsWhitespaceOnlyName(t *testing.T) {
 	db := newTestDB(t)
-	admin := seedUser(t, db, "Ada", "ada@example.com", "password123")
-	user := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	admin := seedUser(t, db, "Ada", "ada@example.com")
+	user := seedUser(t, db, "Grace", "grace@example.com")
 	svc := NewUserService(db)
 
 	_, err := svc.Update(context.Background(), admin.ID, user.ID, UpdateUserInput{
@@ -439,7 +441,7 @@ func TestCreateRejectsOverlongPasswordBytes(t *testing.T) {
 
 	// The same bytes through an admin update must be rejected the same
 	// way rather than reaching bcrypt.
-	admin := seedUser(t, db, "Grace", "grace@example.com", "password123")
+	admin := seedUser(t, db, "Grace", "grace@example.com")
 	_, err = svc.Update(context.Background(), admin.ID, admin.ID, UpdateUserInput{
 		Password: strPtr(long),
 	})
@@ -455,7 +457,7 @@ func TestListClampsPagination(t *testing.T) {
 	db := newTestDB(t)
 	svc := NewUserService(db)
 	for i := 0; i < 3; i++ {
-		seedUser(t, db, fmt.Sprintf("User %d", i), fmt.Sprintf("u%d@example.com", i), "password123")
+		seedUser(t, db, fmt.Sprintf("User %d", i), fmt.Sprintf("u%d@example.com", i))
 	}
 
 	res, err := svc.List(context.Background(), ListQuery{Page: int(^uint(0) >> 1), PerPage: 10})

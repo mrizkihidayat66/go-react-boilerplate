@@ -11,20 +11,42 @@ import {
   AlignRight,
   AlertCircle,
   AlertTriangle,
+  Ban,
+  BarChart3,
   Bell,
   Bold,
+  BookOpen,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
+  Coins,
   Copy,
+  Gift,
+  History,
   Info,
   Italic,
+  KeyRound,
+  LayoutDashboard,
   Loader2,
   Mail,
   Menu,
+  Package,
+  Palette,
   Pencil,
+  Puzzle,
+  RefreshCw,
+  Search,
+  Settings,
+  ShieldCheck,
   Star,
+  Target,
+  Ticket,
   Trash2,
+  TriangleAlert,
   Underline,
+  Unplug,
+  User,
+  Users,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -87,7 +109,15 @@ import {
   DialogTrigger,
 } from '@/design-system/primitives/dialog'
 import { ConfirmDialog } from '@/design-system/patterns/confirm-dialog'
+import { Chart, type ChartPoint } from '@/design-system/patterns/chart'
+import { FileField } from '@/design-system/patterns/file-field'
+import { FormSection } from '@/design-system/patterns/form-section'
+import { HelpTooltip } from '@/design-system/patterns/help-tooltip'
 import { PageHeader } from '@/design-system/patterns/page-header'
+import { Panel, type PanelState } from '@/design-system/patterns/panel'
+import { PaneBar } from '@/design-system/patterns/pane-bar'
+import { ReauthDialog } from '@/design-system/patterns/reauth-dialog'
+import { Toolbar, ToolbarField } from '@/design-system/patterns/toolbar'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -399,6 +429,420 @@ function DataTableDemo() {
       )}
       emptyMessage="No users match the current filter."
     />
+  )
+}
+
+// ---------------------------------------------------------------------
+// Design-system refinements ported from the console design system:
+// four-state panels, a real toolbar, form sections, help tooltips,
+// file fields, pane bars, re-authentication and dependency-free charts.
+// ---------------------------------------------------------------------
+
+function PanelStatesDemo() {
+  const [state, setState] = useState<PanelState>('unavailable')
+  const [retries, setRetries] = useState(0)
+
+  const retry = () => {
+    setState('loading')
+    window.setTimeout(() => {
+      setRetries((value) => value + 1)
+      setState('loaded')
+    }, 500)
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Panel label="Total users" value="1,204" hint="Across all roles" icon={<Users />} />
+        <Panel label="Active sessions" value="318" state="stale" age="12m" icon={<RefreshCw />} />
+        <Panel
+          label="Unavailable panel"
+          state="unavailable"
+          reason="The billing service did not answer within 5 seconds."
+          onRetry={() => toast.info('Retry requested (demo).')}
+        />
+        <Panel label="Loading panel" state="loading" />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Panel
+          label="Retryable panel"
+          value={(1_180 + retries).toLocaleString()}
+          state={state}
+          reason="The read timed out before the service answered."
+          hint="Loaded after the retry"
+          icon={<BarChart3 />}
+          onRetry={retry}
+        />
+        <Panel label="No known value" value="—" state="unavailable" reason="This player has no wallet row yet." />
+        <Panel label="Fresh value" value="99.98%" hint="Measured over the last 30 days" icon={<ShieldCheck />} />
+        <Panel label="Never zero for unknown" value="0" hint="Zero is a real value" />
+      </div>
+
+      <p className="text-caption text-text-muted">
+        Unavailable shows <span className="text-text">—</span>, one sentence of reason and a Retry control. It
+        never renders a form or an empty state: “no data” and “could not be read” are different facts.
+      </p>
+    </div>
+  )
+}
+
+const people = [
+  { id: 1, name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin', active: true },
+  { id: 2, name: 'Grace Hopper', email: 'grace@example.com', role: 'admin', active: true },
+  { id: 3, name: 'Alan Turing', email: 'alan@example.com', role: 'user', active: false },
+  { id: 4, name: 'Katherine Johnson', email: 'katherine@example.com', role: 'user', active: true },
+]
+
+function ToolbarDemo() {
+  const [query, setQuery] = useState('')
+  const [role, setRole] = useState('all')
+  const [status, setStatus] = useState('all')
+
+  const visible = people.filter((person) => {
+    const matchesQuery =
+      !query.trim() ||
+      `${person.name} ${person.email}`.toLowerCase().includes(query.trim().toLowerCase())
+    const matchesRole = role === 'all' || person.role === role
+    const matchesStatus =
+      status === 'all' || (status === 'active' ? person.active : !person.active)
+    return matchesQuery && matchesRole && matchesStatus
+  })
+
+  const reset = () => {
+    setQuery('')
+    setRole('all')
+    setStatus('all')
+  }
+
+  return (
+    <div className="space-y-4">
+      <Toolbar
+        ariaLabel="Filter people"
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={reset}>
+              Reset
+            </Button>
+            <Button size="sm" onClick={() => toast.info(`Showing ${visible.length} people (demo).`)}>
+              <Search className="size-4" />
+              Search
+            </Button>
+          </>
+        }
+      >
+        <ToolbarField grow="search">
+          <div className="space-y-2">
+            <Label htmlFor="toolbar-search">Search people</Label>
+            <Input
+              id="toolbar-search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Name or email"
+            />
+          </div>
+        </ToolbarField>
+        <ToolbarField grow="wide">
+          <div className="space-y-2">
+            <Label htmlFor="toolbar-role">Filter role</Label>
+            <Select value={role} onValueChange={setRole}>
+              <SelectTrigger id="toolbar-role">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Any role</SelectItem>
+                <SelectItem value="admin">Admin</SelectItem>
+                <SelectItem value="user">User</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </ToolbarField>
+        <ToolbarField>
+          <div className="space-y-2">
+            <Label htmlFor="toolbar-status">Filter status</Label>
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger id="toolbar-status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Any status</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="disabled">Disabled</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </ToolbarField>
+      </Toolbar>
+
+      <p className="text-body text-text-muted">
+        {visible.length} of {people.length} people shown
+      </p>
+
+      <ul className="divide-y rounded-md border">
+        {visible.length === 0 ? (
+          <li className="text-text-muted p-3 text-body">No people match these filters.</li>
+        ) : (
+          visible.map((person) => (
+            <li key={person.id} className="flex flex-wrap items-center gap-3 p-3">
+              <span className="text-body text-text min-w-0 flex-1 truncate font-medium">{person.name}</span>
+              <span className="text-caption text-text-muted">{person.email}</span>
+              <Badge variant={person.role === 'admin' ? 'default' : 'secondary'}>{person.role}</Badge>
+              <Badge variant={person.active ? 'success' : 'destructive'}>
+                {person.active ? 'Active' : 'Disabled'}
+              </Badge>
+            </li>
+          ))
+        )}
+      </ul>
+    </div>
+  )
+}
+
+function FormSectionDemo() {
+  return (
+    <form
+      className="max-w-2xl space-y-6"
+      onSubmit={(event) => {
+        event.preventDefault()
+        toast.success('Profile saved (demo).')
+      }}
+    >
+      <FormSection title="Identity" description="How this person appears in the console.">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="section-name">Display name</Label>
+            <Input id="section-name" placeholder="Ada Lovelace" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="section-email">Work email</Label>
+            <Input id="section-email" type="email" placeholder="ada@example.com" />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="section-bio">Bio</Label>
+          <Textarea id="section-bio" rows={3} placeholder="A sentence about this person." />
+        </div>
+      </FormSection>
+
+      <FormSection title="Attachment" description="The states a file control can be in.">
+        <FileField
+          id="section-file"
+          name="attachment"
+          label="Attachment"
+          hint="PDF or PNG, up to 2 MB."
+          accept=".pdf,.png"
+          maxBytes={2 * 1024 * 1024}
+        />
+        <FileField
+          name="disabled-attachment"
+          label="Disabled example"
+          hint="This field is read-only in this example."
+          disabled
+        />
+        <FileField
+          name="error-attachment"
+          label="Error example"
+          error="Choose a file before continuing."
+        />
+      </FormSection>
+
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline">
+          Cancel
+        </Button>
+        <Button type="submit">Save profile</Button>
+      </div>
+    </form>
+  )
+}
+
+function HelpTooltipDemo() {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <CardTitle className="text-h3">Monthly revenue</CardTitle>
+            <HelpTooltip hint="Sum of payments received this calendar month, excluding refunds and tax." />
+          </div>
+          <CardDescription>Updated every 15 minutes.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <p className="text-stat text-text tabular">$48,210</p>
+          <p className="text-caption text-status-warning mt-1">stale 12m</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <CardTitle className="text-h3">Conversion rate</CardTitle>
+            <HelpTooltip
+              hint="Completed checkouts divided by sessions that reached the checkout page."
+              label="How conversion rate is calculated"
+            />
+          </div>
+          <CardDescription>Last 7 days.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <p className="text-stat text-text tabular">3.8%</p>
+          <p className="text-caption text-text-muted mt-1">Peak 4.2% on 3 Nov</p>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+function PaneBarDemo() {
+  const [onlyActive, setOnlyActive] = useState(true)
+  const members = [
+    { id: 1, name: 'Ada Lovelace', active: true },
+    { id: 2, name: 'Grace Hopper', active: true },
+    { id: 3, name: 'Alan Turing', active: false },
+  ]
+  const shown = onlyActive ? members.filter((member) => member.active) : members
+
+  return (
+    <div className="overflow-hidden rounded-lg border">
+      <div className="px-4">
+        <PaneBar scope="Workspace members" count={`${shown.length} shown`}>
+          <Label htmlFor="pane-only-active" className="text-body text-text-secondary">
+            Only active
+          </Label>
+          <Switch id="pane-only-active" checked={onlyActive} onCheckedChange={setOnlyActive} />
+        </PaneBar>
+      </div>
+
+      <ul className="divide-y">
+        {shown.map((member) => (
+          <li key={member.id} className="flex items-center justify-between gap-3 px-4 py-3">
+            <span className="text-body text-text">{member.name}</span>
+            <Badge variant={member.active ? 'success' : 'secondary'}>
+              {member.active ? 'Active' : 'Inactive'}
+            </Badge>
+          </li>
+        ))}
+      </ul>
+
+      <div className="px-4">
+        <PaneBar placement="bottom" scope="Last synced" count="2 minutes ago" />
+      </div>
+    </div>
+  )
+}
+
+function ReauthDemo() {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        Change sign-in email
+      </Button>
+      <ReauthDialog
+        open={open}
+        onOpenChange={setOpen}
+        reason="Changing the sign-in email changes how you log in. Enter your current password to continue."
+        actionLabel="Change email"
+        onConfirm={async (password) => {
+          await new Promise((resolve) => setTimeout(resolve, 250))
+          if (password !== 'password123') {
+            throw new Error('That password is not correct. Check it and try again.')
+          }
+          toast.success('Email change confirmed (demo).')
+        }}
+      />
+    </>
+  )
+}
+
+const weeklySignups: ChartPoint[] = [
+  { label: 'Mon', value: 24 },
+  { label: 'Tue', value: 31 },
+  { label: 'Wed', value: 28 },
+  { label: 'Thu', value: 42 },
+  { label: 'Fri', value: 38 },
+  { label: 'Sat', value: 19 },
+  { label: 'Sun', value: 22 },
+]
+
+const trendSignups: ChartPoint[] = Array.from({ length: 20 }, (_, index) => ({
+  label: `W${index + 1}`,
+  value: 180 + Math.round(Math.sin(index / 3) * 55) + index * 4,
+}))
+
+function ChartDemo() {
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <div className="min-w-0 space-y-2">
+        <p className="text-body text-text">Sign-ups per day</p>
+        <Chart data={weeklySignups} label="Sign-ups per day" />
+      </div>
+      <div className="min-w-0 space-y-2">
+        <p className="text-body text-text">Sign-ups per week — 20 points, so a line</p>
+        <Chart data={trendSignups} label="Sign-ups per week" />
+      </div>
+    </div>
+  )
+}
+
+const iconVocabulary = [
+  { concept: 'Dashboard', icon: LayoutDashboard },
+  { concept: 'Player / user', icon: User },
+  { concept: 'Users', icon: Users },
+  { concept: 'Ban', icon: Ban },
+  { concept: 'Currency', icon: Coins },
+  { concept: 'Inventory', icon: Package },
+  { concept: 'Story', icon: BookOpen },
+  { concept: 'Mission', icon: Target },
+  { concept: 'Battlepass', icon: Ticket },
+  { concept: 'Event', icon: CalendarDays },
+  { concept: 'Present', icon: Gift },
+  { concept: 'Audit', icon: History },
+  { concept: 'Access key', icon: KeyRound },
+  { concept: 'Settings', icon: Settings },
+  { concept: 'Stale / warning', icon: TriangleAlert },
+  { concept: 'Unavailable', icon: Unplug },
+  { concept: 'Admin', icon: ShieldCheck },
+  { concept: 'Components', icon: Palette },
+  { concept: 'Patterns', icon: Puzzle },
+]
+
+function IconsDemo() {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {iconVocabulary.map(({ concept, icon: Icon }) => (
+          <div key={concept} className="flex items-center gap-3 rounded-md border p-3">
+            <Icon className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-body text-text">{concept}</p>
+              <p className="text-caption text-text-muted">lucide-react</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <Row label="Sizes">
+        <span className="text-text-secondary flex items-center gap-2">
+          <User className="size-4" aria-hidden="true" />
+          16px
+        </span>
+        <span className="text-text-secondary flex items-center gap-2">
+          <User className="size-[18px]" aria-hidden="true" />
+          18px
+        </span>
+        <span className="text-text-secondary flex items-center gap-2">
+          <User className="size-5" aria-hidden="true" />
+          20px
+        </span>
+      </Row>
+
+      <p className="text-caption text-text-muted">
+        An icon is never the only label. Every icon above sits beside a word; an icon-only control carries an
+        <code> aria-label</code> and, in the rail, a tooltip.
+      </p>
+    </div>
   )
 }
 
@@ -1615,6 +2059,21 @@ export function ComponentsPage() {
               }}
             />
 
+            <ConfirmDialog
+              trigger={
+                <span className="inline-flex">
+                  <Button variant="outline">Revert release</Button>
+                </span>
+              }
+              title="Revert release 1.4.0?"
+              description="Its deployment record goes back to zero. The release cannot be put back."
+              confirmLabel="Revert release"
+              confirmPhrase="REVERT"
+              onConfirm={() => {
+                toast.success('Release reverted (demo).')
+              }}
+            />
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline">Dropdown</Button>
@@ -1689,6 +2148,70 @@ export function ComponentsPage() {
               Info toast
             </Button>
           </Row>
+        </Section>
+
+        {/* Four-state panels */}
+        <Section
+          title="Panel states"
+          description="Loaded, stale, unavailable and loading. The loading skeleton matches the final layout; an unavailable panel is an em dash, one sentence of reason and Retry — never a zero and never an empty state."
+        >
+          <PanelStatesDemo />
+        </Section>
+
+        {/* Toolbar / filter bar */}
+        <Section
+          title="Toolbar & filter bar"
+          description="One row of equal-height controls with actions at the end. The row shrinks instead of wrapping; below 576px it is two columns and the actions span the full width."
+        >
+          <ToolbarDemo />
+        </Section>
+
+        {/* Form sections & file field */}
+        <Section
+          title="Form sections & file field"
+          description="Titled groups inside one form, and a file control that shows its empty, chosen, error and disabled states."
+        >
+          <FormSectionDemo />
+        </Section>
+
+        {/* Help tooltip */}
+        <Section
+          title="Help tooltip"
+          description="A ? beside a card title. Hover or keyboard focus reveals the sentence, so the explanation is never inline text truncated with an ellipsis."
+        >
+          <HelpTooltipDemo />
+        </Section>
+
+        {/* Pane bar */}
+        <Section
+          title="Pane bar"
+          description="The scope line above or below a table: where you are, how many there are, and one switch."
+        >
+          <PaneBarDemo />
+        </Section>
+
+        {/* Re-authentication */}
+        <Section
+          title="Re-authentication"
+          description="A second proof for an action that changes how you sign in. It asks for the current password and states why — it never says the session expired, because the session is fine."
+        >
+          <ReauthDemo />
+        </Section>
+
+        {/* Charts */}
+        <Section
+          title="Charts"
+          description="One series at a time: bars for counts, a line only past 14 points, a single baseline and the value as text. Inline SVG — no charting dependency in the bundle."
+        >
+          <ChartDemo />
+        </Section>
+
+        {/* Icons */}
+        <Section
+          title="Icons"
+          description="A fixed vocabulary from lucide-react, at 16, 18 and 20px. An icon is never the only label."
+        >
+          <IconsDemo />
         </Section>
       </div>
     </TooltipProvider>

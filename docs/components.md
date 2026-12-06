@@ -77,6 +77,23 @@ The shadcn names (`bg-background`, `bg-card`, `text-muted-foreground`,
 `bg-primary`, `border-input`, `shadow-sm`, `rounded-xl`, …) are re-pointed
 onto this palette, which is why the primitives below needed no edits.
 
+### Density tokens govern the primitives
+
+The density block in `:root` is not documentation: the primitives read it.
+
+| Token | Read by |
+|---|---|
+| `--control-height`, `--control-height-sm`, `--control-height-lg` | `Button`, `Input`, `Select`, `Toggle`, `Pagination` |
+| `--card-padding` | `Card`, `CardHeader`, `CardContent`, `CardFooter`, `StatTile`, `Panel` |
+| `--table-row-height`, `--table-cell-padding-x`, `--table-cell-padding-y` | `TableHead`, `TableCell` |
+| `--stat-tile-height` | `StatTile`, `Panel` |
+| `--sidebar-width`, `--sidebar-width-collapsed`, `--topbar-height` | `AppShell` |
+| `--field-gap` | `FormSection` |
+
+Changing a value in `web/src/index.css` changes the UI; no component keeps
+a second copy of the measurement. The values are specified in
+Design-System.md §4.2 (44px row, 24px card padding, 12/16px cell padding).
+
 ### Two slots that could not be mapped
 
 Both are documented in Design-System.md; repeat them here because they are
@@ -247,7 +264,13 @@ const columns: DataTableColumn<User>[] = [
   that needs one is either missing a token or has a value that belongs in
   the brand block. `grep -rn "dark:" web/src --include=*.tsx` returns 0.
 - **`cn()` for merging.** Import from `@/lib/utils` so callers can
-  override styles via `className`.
+  override styles via `className`. It wraps `tailwind-merge`, extended to
+  know this project's type scale (`text-display`, `text-h1` … `text-stat`)
+  as **font sizes**. Without that extension `tailwind-merge` reads
+  `text-body` as a text *colour* and drops either it or the colour beside
+  it, so `cn('text-caption', 'text-text-muted')` silently loses one. If
+  you add a new `text-*` size token, add its name to the `font-size`
+  group in `web/src/lib/utils.ts` as well as to `@theme inline`.
 - **Icons are `lucide-react`**, sized `size-4` inside buttons and
   alerts. Icon-bearing `Alert`s need their text wrapped in a `<div>` so
   the flex row has exactly two children and the icon stays vertically
@@ -264,14 +287,22 @@ them fetch data; the page passes state in.
 | `DataTable` | `data-table.tsx` | Page-level table: `toolbar`, `columns`, `rows`, `getRowId`, `loading`, `error`, `empty`, `footer`. Real `<table>` markup. |
 | `PaginationBar` | `pagination-bar.tsx` | "Page N of M" plus Previous / Next. The wording is asserted by E2E. |
 | `StatTile` | `stat-tile.tsx` | `micro` label, `stat` value, optional `hint` and `icon`, optional status `tone`. |
+| `Panel` | `panel.tsx` | Four degradation states: `loaded`, `stale` (value + `stale 12m`), `unavailable` (`—`, reason, Retry) and `loading` (skeleton in the final layout's shape). An unavailable panel renders no form and no empty state. |
 | `FormField` | `form-field.tsx` | Label + control + hint/error, wiring `id`, `aria-invalid`, `aria-required` and `aria-describedby` onto the control. |
-| `ConfirmDialog` | `confirm-dialog.tsx` | `role="alertdialog"` confirm. Either `trigger` (uncontrolled, e.g. inside a row menu) or `open`/`onOpenChange` (controlled). |
+| `FormSection` | `form-section.tsx` | A titled group inside a form: top divider, 3px accent edge on the title, `--field-gap` between fields. No card of its own. |
+| `HelpTooltip` | `help-tooltip.tsx` | A focusable `?` beside a card title; hover or keyboard focus reveals the sentence. Never inline truncated text. |
+| `FileField` | `file-field.tsx` | Empty, chosen, error and disabled states. A real button opens the picker; the chosen name and size render beside it; `maxBytes` refuses an oversized file before the request. |
+| `Toolbar`, `ToolbarField` | `toolbar.tsx` | The filter bar: one row of equal-height controls, actions at the end, shrinking instead of wrapping, two columns below 576px. |
+| `PaneBar` | `pane-bar.tsx` | The scope line above or below a table: where you are, how many, one switch. |
+| `ConfirmDialog` | `confirm-dialog.tsx` | `role="alertdialog"` confirm. Either `trigger` (uncontrolled, e.g. inside a row menu) or `open`/`onOpenChange` (controlled). A destructive confirm renders a tinted "What will change" block with an icon; `confirmPhrase` keeps the button disabled until the operator types it. |
+| `ReauthDialog` | `reauth-dialog.tsx` | Current-password confirmation for an action that changes how you sign in. It states why it asks and never says "session expired". |
+| `Chart` | `chart.tsx` | One series: bars for counts, a line past 14 points, one baseline, the value as text, inline SVG. The same data is in a visually hidden table. |
 | `StatusPill` | `status-pill.tsx` | Maps a backend status string to a status triple; always renders the label, never colour alone. |
 
 `ConfirmDialog` used to live in `primitives/dialog.tsx`. It moved here
 because it composes the dialog primitive, a button and page copy — the
 primitive stays a single modal. The export name and props are
-backwards compatible; `pending` is new.
+backwards compatible; `pending` and `confirmPhrase` are new.
 
 ## Utility guard
 

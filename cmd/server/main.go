@@ -22,31 +22,19 @@ import (
 	"github.com/mrizkihidayat66/go-react-boilerplate/internal/webui"
 )
 
+// migrateTimeout bounds the boot-time migration run. A migration blocked
+// on a lock or a dead connection must fail startup with a diagnostic
+// instead of hanging forever.
+const migrateTimeout = 2 * time.Minute
+
 func main() {
 	// -healthcheck performs a self-probe and exits 0/1 — used by the
 	// Docker healthcheck (scratch images have no curl).
-	healthcheck := flag.Bool("healthcheck", false, "probe /healthz and exit")
+	healthcheckFlag := flag.Bool("healthcheck", false, "probe /healthz and exit")
 	flag.Parse()
 
-	if *healthcheck {
-		cfg, err := config.Load()
-		if err != nil {
-			os.Exit(1)
-		}
-		// A probe must fail fast: without a timeout a hung server leaves
-		// the container healthcheck waiting until the runtime's own
-		// timeout, and the failure is indistinguishable from a slow start.
-		client := &http.Client{Timeout: 3 * time.Second}
-		resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", cfg.Port))
-		if err != nil {
-			os.Exit(1)
-		}
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			os.Exit(1)
-		}
-		os.Exit(0)
+	if *healthcheckFlag {
+		os.Exit(runHealthcheck())
 	}
 
 	if err := run(); err != nil {
@@ -55,7 +43,42 @@ func main() {
 	}
 }
 
-func run() error {
+// runHealthcheck probes the local /healthz endpoint and returns the
+// process exit code.
+//
+// A probe must fail fast: without a timeout a hung server leaves the
+// container healthcheck waiting until the runtime's own timeout, and the
+// failure is indistinguishable from a slow start.
+func runHealthcheck() int {
+	cfg, err := config.Load()
+	if err != nil {
+		return 1
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		fmt.Sprintf("http://127.0.0.1:%d/healthz", cfg.Port), nil)
+	if err != nil {
+		return 1
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 1
+	}
+	_, copyErr := io.Copy(io.Discard, resp.Body)
+	closeErr := resp.Body.Close()
+	if copyErr != nil || closeErr != nil {
+		return 1
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
+}
+
+func run() (err error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -69,9 +92,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Close the pool on every return path. Deferred functions run LIFO, so
+	// this runs after the pruner's stop function registered below, and on
+	// the shutdown path it runs after srv.Shutdown has drained requests.
+	defer func() {
+		if closeErr := database.Close(db); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
+
 	if cfg.AutoMigrate {
-		if err := database.Migrate(context.Background(), db); err != nil {
-			return err
+		ctx, cancel := context.WithTimeout(context.Background(), migrateTimeout)
+		migrateErr := database.Migrate(ctx, db)
+		cancel()
+		if migrateErr != nil {
+			return migrateErr
 		}
 	}
 
@@ -85,18 +120,20 @@ func run() error {
 	defer stopPruner()
 
 	// HTTP.
-	api := httpapi.NewAPI(cfg, userSvc, authSvc, services.NewValidator())
-	httpapi.SetSecureHeadersProd(cfg)
-	if err := httpapi.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+	api, err := httpapi.NewAPI(cfg, userSvc, authSvc, services.NewValidator())
+	if err != nil {
 		return err
 	}
 
-	spa := httpapi.WithSecurityHeaders(webui.Handler())
+	spa, err := webui.Handler()
+	if err != nil {
+		return err
+	}
 
 	root := http.NewServeMux()
 	root.Handle("/api/", api.Handler())
 	root.Handle("/healthz", api.Handler())
-	root.Handle("/", spa)
+	root.Handle("/", api.SecureHeaders(spa))
 
 	srv := &http.Server{
 		Addr:              cfg.Addr(),

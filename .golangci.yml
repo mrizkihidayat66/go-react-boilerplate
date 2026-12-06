@@ -1,0 +1,45 @@
+# golangci-lint configuration (v2 schema).
+#
+# The set is deliberately professional rather than exhaustive: correctness
+# and security-adjacent checks that catch real defects, without opinionated
+# style rules that would fight this codebase's existing conventions.
+#
+# Run it with:
+#   golangci-lint run ./...
+#
+# Not enabled on purpose:
+#   - wsl, lll, varnamelen, exhaustruct, godot: stylistic preferences, not
+#     defects; enabling them would rewrite working code for taste.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    # Correctness.
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    # Resources and HTTP hygiene.
+    - bodyclose
+    - noctx
+    - sqlclosecheck
+    # Error handling.
+    - errorlint
+    - nilerr
+    # Consistency and readability.
+    - misspell
+    - revive
+    - gocritic
+    - unparam
+
+  exclusions:
+    rules:
+      # Tests talk to the API through testClient.do, which drains and
+      # closes the response body before returning; bodyclose cannot see
+      # through the helper and flags every call site. Production code is
+      # still checked.
+      - path: _test\.go
+        linters:
+          - bodyclose

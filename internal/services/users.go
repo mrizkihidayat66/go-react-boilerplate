@@ -367,7 +367,7 @@ func ensureAnotherActiveAdmin(tx *gorm.DB, target models.User, field, message st
 // is only safe if no other writer can slip in between; both PostgreSQL
 // and SQLite need a different primitive for that.
 func lockUsers(tx *gorm.DB) error {
-	if tx.Dialector.Name() == "postgres" {
+	if tx.Name() == "postgres" {
 		// Conflicts with the ROW EXCLUSIVE lock an INSERT/UPDATE/DELETE
 		// takes, so concurrent writers queue behind it.
 		return tx.Exec("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE").Error

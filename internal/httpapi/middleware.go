@@ -160,9 +160,6 @@ func (a *API) RequireAuth(next http.Handler) http.Handler {
 		}
 		a.renewSessionCookies(w, cookie.Value, session.ExpiresAt)
 		ctx := context.WithValue(r.Context(), ctxUser, user)
-		ctx = context.WithValue(ctx, ctxSessionToken, session.ID)
-		// The raw token is needed for logout; keep it under its own key.
-		ctx = context.WithValue(ctx, ctxRawToken{}, cookie.Value)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -204,9 +201,6 @@ func (a *API) renewSessionCookies(w http.ResponseWriter, token string, expiresAt
 		MaxAge:   maxAge,
 	})
 }
-
-// ctxRawToken holds the raw session token for the current request.
-type ctxRawToken struct{}
 
 // RequireAdmin rejects non-admin users with 403. Must run after
 // RequireAuth.
@@ -312,23 +306,18 @@ type visitor struct {
 // it.
 const defaultMaxVisitors = 50_000
 
-// RateLimit allows n requests per window per client IP. Excess requests
+// rateLimit allows n requests per window per client IP. Excess requests
 // receive 429 with a Retry-After header.
-func RateLimit(n int, window time.Duration) func(http.Handler) http.Handler {
-	return newRateLimit(n, window, defaultMaxVisitors)
-}
-
-// newRateLimit is RateLimit with an explicit map bound, for tests.
-func newRateLimit(n int, window time.Duration, max int) func(http.Handler) http.Handler {
+func (a *API) rateLimit(n int, window time.Duration) func(http.Handler) http.Handler {
 	rl := &rateLimiter{
 		visitors: map[string]*visitor{},
 		limit:    n,
 		window:   window,
-		max:      max,
+		max:      defaultMaxVisitors,
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			allowed, retryAfter := rl.allow(clientIP(r), time.Now())
+			allowed, retryAfter := rl.allow(a.proxies.clientIP(r), time.Now())
 			if !allowed {
 				// Round up: Retry-After is whole seconds, and reporting 0
 				// invites an immediate retry that is still limited.
@@ -428,7 +417,7 @@ func Recoverer(next http.Handler) http.Handler {
 
 // RequestLogger logs method, path, status, duration and request ID, and
 // attaches a request-scoped logger to the context.
-func RequestLogger(next http.Handler) http.Handler {
+func (a *API) RequestLogger(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		reqID := newRequestID()
@@ -450,7 +439,7 @@ func RequestLogger(next http.Handler) http.Handler {
 			"path", r.URL.Path,
 			"status", wrapped.status,
 			"duration_ms", time.Since(start).Milliseconds(),
-			"ip", clientIP(r),
+			"ip", a.proxies.clientIP(r),
 		)
 	})
 }
@@ -466,28 +455,28 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// BodyLimit rejects request bodies larger than max bytes with 413.
+// BodyLimit rejects request bodies larger than limit bytes with 413.
 //
 // A declared Content-Length is checked directly. A chunked body has no
-// declared length, so it is read up to max+1 bytes before the handler
+// declared length, so it is read up to limit+1 bytes before the handler
 // runs: an oversized one is then rejected with 413 instead of surfacing
 // as a 400 from the JSON decoder part-way through the request. API
 // bodies are small JSON documents, so buffering the (bounded) body is
 // cheaper than the alternative of letting handlers discover the limit.
-func BodyLimit(max int64) func(http.Handler) http.Handler {
+func BodyLimit(limit int64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.ContentLength > max {
+			if r.ContentLength > limit {
 				writeJSON(w, http.StatusRequestEntityTooLarge, jsonErr{Message: "Request body too large."})
 				return
 			}
 			if r.ContentLength < 0 && r.Body != nil && r.Body != http.NoBody {
-				body, err := io.ReadAll(io.LimitReader(r.Body, max+1))
+				body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 				if err != nil {
 					writeJSON(w, http.StatusBadRequest, jsonErr{Message: "Could not read request body."})
 					return
 				}
-				if int64(len(body)) > max {
+				if int64(len(body)) > limit {
 					writeJSON(w, http.StatusRequestEntityTooLarge, jsonErr{Message: "Request body too large."})
 					return
 				}

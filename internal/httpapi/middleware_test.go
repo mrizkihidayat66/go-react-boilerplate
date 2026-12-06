@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -20,12 +21,15 @@ import (
 )
 
 // newTestServerWithConfig builds the full router with the given config
-// against a fresh database, and returns the DB so tests can manipulate
-// server-side state (e.g. age a session to trigger renewal).
-func newTestServerWithConfig(t *testing.T, cfg *config.Config) (*httptest.Server, *testClient, *gorm.DB) {
+// against a fresh database, and returns the client plus the DB so tests
+// can manipulate server-side state (e.g. age a session to trigger renewal).
+func newTestServerWithConfig(t *testing.T, cfg *config.Config) (*testClient, *gorm.DB) {
 	t.Helper()
 	db := testutil.NewDB(t)
-	api := NewAPI(cfg, services.NewUserService(db), services.NewAuthService(db, cfg.SessionTTL), services.NewValidator())
+	api, err := NewAPI(cfg, services.NewUserService(db), services.NewAuthService(db, cfg.SessionTTL), services.NewValidator())
+	if err != nil {
+		t.Fatalf("new api: %v", err)
+	}
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)
 
@@ -33,7 +37,7 @@ func newTestServerWithConfig(t *testing.T, cfg *config.Config) (*httptest.Server
 	if err != nil {
 		t.Fatalf("cookie jar: %v", err)
 	}
-	return srv, &testClient{t: t, base: srv.URL, client: &http.Client{Jar: jar}}, db
+	return &testClient{t: t, base: srv.URL, client: &http.Client{Jar: jar}}, db
 }
 
 func testConfig(ttl time.Duration, rateLimit int) *config.Config {
@@ -63,7 +67,7 @@ func cookieByName(resp *http.Response, name string) *http.Cookie {
 
 func TestAuthMiddlewareReissuesCookiesWithServerDeadline(t *testing.T) {
 	ttl := 90 * time.Minute
-	_, c, db := newTestServerWithConfig(t, testConfig(ttl, 10))
+	c, db := newTestServerWithConfig(t, testConfig(ttl, 10))
 
 	resp, body := c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
@@ -121,7 +125,7 @@ func TestAuthMiddlewareReissuesCookiesWithServerDeadline(t *testing.T) {
 
 func TestAuthMiddlewareCookieNeverOutlivesSession(t *testing.T) {
 	ttl := 2 * time.Hour
-	_, c, db := newTestServerWithConfig(t, testConfig(ttl, 10))
+	c, db := newTestServerWithConfig(t, testConfig(ttl, 10))
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -193,17 +197,17 @@ func TestRateLimiterEvictsExpiredEntries(t *testing.T) {
 }
 
 func TestRateLimiterBoundsMapSize(t *testing.T) {
-	const max = 8
-	rl := &rateLimiter{visitors: map[string]*visitor{}, limit: 10, window: time.Hour, max: max}
+	const bound = 8
+	rl := &rateLimiter{visitors: map[string]*visitor{}, limit: 10, window: time.Hour, max: bound}
 	t0 := time.Now()
 
 	// An attacker rotating addresses must not grow the map without limit.
 	for i := 0; i < 1000; i++ {
 		rl.allow(strings.Repeat("x", i%7+1)+time.Duration(i).String(), t0)
-		if len(rl.visitors) > max {
-			t.Fatalf("visitors = %d after %d distinct IPs, bound is %d", len(rl.visitors), i+1, max)
+		if len(rl.visitors) > bound {
+			t.Fatalf("visitors = %d after %d distinct IPs, bound is %d", len(rl.visitors), i+1, bound)
 		}
-		if len(rl.order) > 2*max+1 {
+		if len(rl.order) > 2*bound+1 {
 			t.Fatalf("queue = %d entries, expected to be drained with the map", len(rl.order))
 		}
 	}
@@ -253,7 +257,7 @@ func TestRateLimiterConcurrent(t *testing.T) {
 func TestPasswordChangeIsRateLimited(t *testing.T) {
 	// The current-password check is a guessing surface; it must share the
 	// credential-endpoint budget rather than being unlimited.
-	_, c, _ := newTestServerWithConfig(t, testConfig(time.Hour, 2))
+	c, _ := newTestServerWithConfig(t, testConfig(time.Hour, 2))
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -279,11 +283,11 @@ func TestPasswordChangeIsRateLimited(t *testing.T) {
 // ---- decodeJSON ----
 
 func TestDecodeJSONRequiresContentType(t *testing.T) {
-	_, c, _ := newTestServerWithConfig(t, testConfig(time.Hour, 100))
+	c, _ := newTestServerWithConfig(t, testConfig(time.Hour, 100))
 
 	// No Content-Type at all: previously skipped the check entirely. A
 	// cross-origin "simple" request can look exactly like this.
-	req, err := http.NewRequest(http.MethodPost, c.base+"/api/v1/auth/login",
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, c.base+"/api/v1/auth/login",
 		strings.NewReader(`{"email":"a@example.com","password":"x"}`))
 	if err != nil {
 		t.Fatalf("request: %v", err)
@@ -298,9 +302,11 @@ func TestDecodeJSONRequiresContentType(t *testing.T) {
 	}
 
 	// text/plain (what a cross-origin form produces) is still rejected.
-	resp, _ = c.do(http.MethodPost, "/api/v1/auth/login", nil)
-	req, _ = http.NewRequest(http.MethodPost, c.base+"/api/v1/auth/login",
+	req, err = http.NewRequestWithContext(context.Background(), http.MethodPost, c.base+"/api/v1/auth/login",
 		strings.NewReader(`{"email":"a@example.com","password":"x"}`))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
 	req.Header.Set("Content-Type", "text/plain")
 	resp, err = c.client.Do(req)
 	if err != nil {
@@ -311,8 +317,11 @@ func TestDecodeJSONRequiresContentType(t *testing.T) {
 	}
 
 	// The legitimate header, including parameters, is accepted.
-	req, _ = http.NewRequest(http.MethodPost, c.base+"/api/v1/auth/login",
+	req, err = http.NewRequestWithContext(context.Background(), http.MethodPost, c.base+"/api/v1/auth/login",
 		strings.NewReader(`{"email":"a@example.com","password":"x"}`))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	resp, err = c.client.Do(req)
 	if err != nil {
@@ -335,7 +344,7 @@ func TestBodyLimitRejectsOversizedChunkedBody(t *testing.T) {
 
 	// ContentLength -1 is what a chunked upload looks like: there is no
 	// declared size, so the middleware must measure the body itself.
-	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(make([]byte, 64)))
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", bytes.NewReader(make([]byte, 64)))
 	req.ContentLength = -1
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -348,7 +357,7 @@ func TestBodyLimitRejectsOversizedChunkedBody(t *testing.T) {
 
 	// A body within the limit passes through intact.
 	payload := []byte(`{"ok":true}`)
-	req = httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(payload))
+	req = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", bytes.NewReader(payload))
 	req.ContentLength = -1
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -360,7 +369,7 @@ func TestBodyLimitRejectsOversizedChunkedBody(t *testing.T) {
 	}
 
 	// A declared oversized Content-Length is still rejected up front.
-	req = httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(make([]byte, 64)))
+	req = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", bytes.NewReader(make([]byte, 64)))
 	req.ContentLength = 64
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -375,7 +384,7 @@ func TestDecodeJSONRoundTrip(t *testing.T) {
 		A string `json:"a"`
 	}
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"a":"b"}`))
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", strings.NewReader(`{"a":"b"}`))
 	r.Header.Set("Content-Type", "application/json")
 	if err := decodeJSON(w, r, &v); err != nil {
 		t.Fatalf("decode: %v", err)
