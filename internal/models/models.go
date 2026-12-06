@@ -10,6 +10,7 @@ import (
 // Role enumerates user roles used by authorization checks.
 type Role string
 
+// Role values.
 const (
 	RoleUser  Role = "user"
 	RoleAdmin Role = "admin"

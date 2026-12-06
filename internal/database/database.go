@@ -87,6 +87,20 @@ func Open(driver, dsn string, maxOpen, maxIdle int) (*gorm.DB, error) {
 	return db, nil
 }
 
+// Close closes the underlying *sql.DB pool. Call it once the HTTP server
+// has stopped so in-flight requests finish before their connections are
+// torn down.
+func Close(db *gorm.DB) error {
+	sqlDB, err := db.DB()
+	if err != nil {
+		return fmt.Errorf("database: close: %w", err)
+	}
+	if err := sqlDB.Close(); err != nil {
+		return fmt.Errorf("database: close: %w", err)
+	}
+	return nil
+}
+
 // postgresDialector builds the GORM dialector for a Postgres DSN.
 //
 // It differs from gormpostgres.Open in one way: timestamps are scanned in
@@ -321,7 +335,7 @@ func isSQLiteBusy(err error) bool {
 // subdirectory. GORM reports the dialector name ("sqlite", "postgres");
 // anything else is refused rather than silently applying the wrong DDL.
 func migrationDialect(db *gorm.DB) (string, error) {
-	switch name := db.Dialector.Name(); name {
+	switch name := db.Name(); name {
 	case "sqlite", "postgres":
 		return name, nil
 	default:

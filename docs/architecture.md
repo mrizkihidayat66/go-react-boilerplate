@@ -345,6 +345,10 @@ Production collapses this: `vite build` writes into
 binary serves everything — including SPA fallback routes for deep
 links.
 
+The Go side has a lint gate: `golangci-lint run ./...`, configured in
+`.golangci.yml`. CI runs it alongside `gofmt` and `go vet`, so run it
+before opening a change; it is expected to report zero issues.
+
 ### What was deliberately left out
 
 - **No service container / DI framework** — constructor injection in
