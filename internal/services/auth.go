@@ -1,3 +1,7 @@
+// Package services implements the application's business logic: user
+// management, authentication sessions, password hashing and request
+// validation. It has no dependency on net/http; the HTTP layer calls into
+// these types and maps their domain errors to status codes.
 package services
 
 import (
@@ -42,8 +46,11 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (token 
 	err = s.db.WithContext(ctx).Where("email = ?", email).First(&u).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			// Compare against a dummy hash to equalize timing.
-			bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+			// Compare against a dummy hash to equalize timing. The result
+			// is deliberately discarded: the outcome is always "invalid
+			// credentials" here, but the bcrypt work must still happen so
+			// an unknown email takes as long as a wrong password.
+			_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
 			return "", u, ErrInvalidCredentials
 		}
 		return "", u, err

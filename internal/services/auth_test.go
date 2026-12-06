@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -46,13 +47,16 @@ func newFileTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+// seedPassword is the plaintext password every seeded user gets.
+const seedPassword = "password123"
+
 // seedUser creates a user directly through the service (first user
-// becomes admin) and returns it with its plaintext password.
-func seedUser(t *testing.T, db *gorm.DB, name, email, password string) models.User {
+// becomes admin) and returns it.
+func seedUser(t *testing.T, db *gorm.DB, name, email string) models.User {
 	t.Helper()
 	svc := NewUserService(db)
 	u, err := svc.Create(context.Background(), CreateUserInput{
-		Name: name, Email: email, Password: password, IsActive: true,
+		Name: name, Email: email, Password: seedPassword, IsActive: true,
 	})
 	if err != nil {
 		t.Fatalf("seed user: %v", err)
@@ -62,7 +66,7 @@ func seedUser(t *testing.T, db *gorm.DB, name, email, password string) models.Us
 
 func TestLoginValidCredentials(t *testing.T) {
 	db := newTestDB(t)
-	seedUser(t, db, "Ada", "ada@example.com", "password123")
+	seedUser(t, db, "Ada", "ada@example.com")
 	auth := NewAuthService(db, time.Hour)
 
 	token, user, err := auth.Login(context.Background(), "ada@example.com", "password123")
@@ -88,11 +92,11 @@ func TestLoginValidCredentials(t *testing.T) {
 
 func TestLoginWrongPassword(t *testing.T) {
 	db := newTestDB(t)
-	seedUser(t, db, "Ada", "ada@example.com", "password123")
+	seedUser(t, db, "Ada", "ada@example.com")
 	auth := NewAuthService(db, time.Hour)
 
 	_, _, err := auth.Login(context.Background(), "ada@example.com", "wrong-password")
-	if err != ErrInvalidCredentials {
+	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("got %v, want ErrInvalidCredentials", err)
 	}
 }
@@ -102,14 +106,14 @@ func TestLoginUnknownEmail(t *testing.T) {
 	auth := NewAuthService(db, time.Hour)
 
 	_, _, err := auth.Login(context.Background(), "ghost@example.com", "password123")
-	if err != ErrInvalidCredentials {
+	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("got %v, want ErrInvalidCredentials", err)
 	}
 }
 
 func TestLogoutInvalidatesSession(t *testing.T) {
 	db := newTestDB(t)
-	seedUser(t, db, "Ada", "ada@example.com", "password123")
+	seedUser(t, db, "Ada", "ada@example.com")
 	auth := NewAuthService(db, time.Hour)
 
 	token, _, err := auth.Login(context.Background(), "ada@example.com", "password123")
@@ -120,14 +124,14 @@ func TestLogoutInvalidatesSession(t *testing.T) {
 		t.Fatalf("logout: %v", err)
 	}
 	_, _, err = auth.Resolve(context.Background(), token)
-	if err != ErrUnauthorized {
+	if !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("got %v, want ErrUnauthorized", err)
 	}
 }
 
 func TestResolveExpiredSession(t *testing.T) {
 	db := newTestDB(t)
-	seedUser(t, db, "Ada", "ada@example.com", "password123")
+	seedUser(t, db, "Ada", "ada@example.com")
 	// TTL of zero means sessions expire instantly.
 	auth := NewAuthService(db, -time.Minute)
 
@@ -136,14 +140,14 @@ func TestResolveExpiredSession(t *testing.T) {
 		t.Fatalf("login: %v", err)
 	}
 	_, _, err = auth.Resolve(context.Background(), token)
-	if err != ErrUnauthorized {
+	if !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("got %v, want ErrUnauthorized for expired session", err)
 	}
 }
 
 func TestChangePasswordRevokesSessions(t *testing.T) {
 	db := newTestDB(t)
-	u := seedUser(t, db, "Ada", "ada@example.com", "password123")
+	u := seedUser(t, db, "Ada", "ada@example.com")
 	auth := NewAuthService(db, time.Hour)
 
 	token, _, err := auth.Login(context.Background(), "ada@example.com", "password123")
@@ -158,12 +162,12 @@ func TestChangePasswordRevokesSessions(t *testing.T) {
 
 	// Old token no longer resolves.
 	_, _, err = auth.Resolve(context.Background(), token)
-	if err != ErrUnauthorized {
+	if !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("got %v, want ErrUnauthorized after password change", err)
 	}
 
 	// Old password rejected, new one accepted.
-	if _, _, err := auth.Login(context.Background(), "ada@example.com", "password123"); err != ErrInvalidCredentials {
+	if _, _, err := auth.Login(context.Background(), "ada@example.com", "password123"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("old password: got %v, want ErrInvalidCredentials", err)
 	}
 	if _, _, err := auth.Login(context.Background(), "ada@example.com", "newpassword456"); err != nil {
@@ -173,7 +177,7 @@ func TestChangePasswordRevokesSessions(t *testing.T) {
 
 func TestChangePasswordWrongCurrent(t *testing.T) {
 	db := newTestDB(t)
-	u := seedUser(t, db, "Ada", "ada@example.com", "password123")
+	u := seedUser(t, db, "Ada", "ada@example.com")
 	auth := NewAuthService(db, time.Hour)
 
 	err := auth.ChangePassword(context.Background(), u.ID, "wrong-current", "newpassword456")
@@ -188,22 +192,18 @@ func TestChangePasswordWrongCurrent(t *testing.T) {
 
 func TestInactiveUserCannotLogin(t *testing.T) {
 	db := newTestDB(t)
-	u := seedUser(t, db, "Ada", "ada@example.com", "password123")
+	u := seedUser(t, db, "Ada", "ada@example.com")
 	db.Model(&models.User{}).Where("id = ?", u.ID).Update("is_active", false)
 	auth := NewAuthService(db, time.Hour)
 
 	_, _, err := auth.Login(context.Background(), "ada@example.com", "password123")
-	if err != ErrInvalidCredentials {
+	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("got %v, want ErrInvalidCredentials for inactive user", err)
 	}
 }
 
-// asValidationError mirrors errors.As for tests in this package (avoiding
-// a testify import cycle in the services test binary).
+// asValidationError reports whether err is (or wraps) a *ValidationError
+// and stores it in target.
 func asValidationError(err error, target **ValidationError) bool {
-	if ve, ok := err.(*ValidationError); ok {
-		*target = ve
-		return true
-	}
-	return false
+	return errors.As(err, target)
 }

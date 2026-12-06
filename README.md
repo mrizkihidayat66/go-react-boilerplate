@@ -107,6 +107,7 @@ npm run test       # Go tests
 npm run test:e2e   # Playwright E2E (builds and boots a real server)
 npm run typecheck  # TypeScript
 npm run build      # SPA + single production binary
+golangci-lint run ./...  # Go lint gate (rules in .golangci.yml)
 ```
 
 ## Documentation

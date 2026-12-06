@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,9 +18,9 @@ import (
 )
 
 // newTestServer builds the full router against an in-memory database and
-// returns it plus helpers. This exercises middleware, CSRF, cookies and
-// handlers exactly as production would.
-func newTestServer(t *testing.T) (*httptest.Server, *testClient) {
+// returns a cookie-aware client. This exercises middleware, CSRF, cookies
+// and handlers exactly as production would.
+func newTestServer(t *testing.T) *testClient {
 	t.Helper()
 	db := testutil.NewDB(t)
 
@@ -33,12 +34,15 @@ func newTestServer(t *testing.T) (*httptest.Server, *testClient) {
 		SessionTTL:         time.Hour,
 		RateLimitPerMinute: 10,
 	}
-	api := NewAPI(cfg, services.NewUserService(db), services.NewAuthService(db, cfg.SessionTTL), services.NewValidator())
+	api, err := NewAPI(cfg, services.NewUserService(db), services.NewAuthService(db, cfg.SessionTTL), services.NewValidator())
+	if err != nil {
+		t.Fatalf("new api: %v", err)
+	}
 
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)
 
-	return srv, newTestClient(t, srv.URL)
+	return newTestClient(t, srv.URL)
 }
 
 // newTestClient returns an independent cookie-aware client for an
@@ -72,13 +76,13 @@ func (c *testClient) do(method, path string, body any) (*http.Response, map[stri
 	var req *http.Request
 	var err error
 	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			c.t.Fatalf("marshal: %v", err)
+		b, merr := json.Marshal(body)
+		if merr != nil {
+			c.t.Fatalf("marshal: %v", merr)
 		}
-		req, err = http.NewRequest(method, c.base+path, bytes.NewReader(b))
+		req, err = http.NewRequestWithContext(context.Background(), method, c.base+path, bytes.NewReader(b))
 	} else {
-		req, err = http.NewRequest(method, c.base+path, nil)
+		req, err = http.NewRequestWithContext(context.Background(), method, c.base+path, nil)
 	}
 	if err != nil {
 		c.t.Fatalf("request: %v", err)
@@ -92,6 +96,9 @@ func (c *testClient) do(method, path string, body any) (*http.Response, map[stri
 	if err != nil {
 		c.t.Fatalf("do: %v", err)
 	}
+	// Close once the body has been consumed; callers inspect the status,
+	// headers and cookies, never the body itself.
+	defer func() { _ = resp.Body.Close() }()
 	// Track csrf cookie across requests like a browser would.
 	for _, cookie := range resp.Cookies() {
 		if cookie.Name == "csrf_token" {
@@ -106,8 +113,7 @@ func (c *testClient) do(method, path string, body any) (*http.Response, map[stri
 }
 
 func TestHealthEndpoint(t *testing.T) {
-	srv, c := newTestServer(t)
-	_ = srv
+	c := newTestServer(t)
 	resp, body := c.do(http.MethodGet, "/api/v1/health", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", resp.StatusCode)
@@ -118,7 +124,7 @@ func TestHealthEndpoint(t *testing.T) {
 }
 
 func TestRegisterLoginMeFlow(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 
 	// Register (first user becomes admin).
 	resp, body := c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
@@ -154,7 +160,7 @@ func TestRegisterLoginMeFlow(t *testing.T) {
 }
 
 func TestLoginValidation(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	resp, body := c.do(http.MethodPost, "/api/v1/auth/login", map[string]any{
 		"email": "not-an-email", "password": "",
 	})
@@ -171,7 +177,7 @@ func TestLoginValidation(t *testing.T) {
 }
 
 func TestAdminRoutesRequireAuth(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	resp, _ := c.do(http.MethodGet, "/api/v1/users", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated list = %d, want 401", resp.StatusCode)
@@ -179,7 +185,7 @@ func TestAdminRoutesRequireAuth(t *testing.T) {
 }
 
 func TestUserCRUDAsAdmin(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 
 	// Register admin.
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
@@ -235,7 +241,7 @@ func TestUserCRUDAsAdmin(t *testing.T) {
 }
 
 func TestNonAdminForbidden(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 
 	// First user = admin.
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
@@ -256,7 +262,7 @@ func TestNonAdminForbidden(t *testing.T) {
 }
 
 func TestCSRFRequired(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 
 	// Register to obtain cookies, then strip the CSRF token.
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
@@ -268,7 +274,10 @@ func TestCSRFRequired(t *testing.T) {
 	// Mutation without X-CSRF-Token header is rejected. The request must
 	// still carry the session cookie (via the jar), only the header is
 	// missing — that is the cross-site attacker's situation.
-	req, _ := http.NewRequest(http.MethodPost, c.base+"/api/v1/auth/logout", strings.NewReader("{}"))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, c.base+"/api/v1/auth/logout", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
 	resp, err := c.client.Do(req)
 	if err != nil {
 		t.Fatalf("do: %v", err)
@@ -286,7 +295,7 @@ func TestCSRFRequired(t *testing.T) {
 }
 
 func TestCSRFInvalidToken(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -298,7 +307,7 @@ func TestCSRFInvalidToken(t *testing.T) {
 }
 
 func TestChangePasswordFlow(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -327,7 +336,7 @@ func TestChangePasswordFlow(t *testing.T) {
 }
 
 func TestRateLimit(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	// 10 req/min limit: hammer login until 429.
 	limited := false
 	for i := 0; i < 15; i++ {
@@ -345,7 +354,7 @@ func TestRateLimit(t *testing.T) {
 }
 
 func TestUnknownJSONFieldsRejected(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	resp, _ := c.do(http.MethodPost, "/api/v1/auth/login", map[string]any{
 		"email": "a@example.com", "password": "x", "admin": true,
 	})
@@ -358,7 +367,7 @@ func TestUnknownJSONFieldsRejected(t *testing.T) {
 // "é" is 40 runes (passes max=72) but 80 bytes, which bcrypt refuses.
 // Before the fix that error was not a domain error and became a 500.
 func TestNonASCIIPasswordIs422Not500(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	long := strings.Repeat("é", 40)
 
 	resp, body := c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
@@ -376,7 +385,7 @@ func TestNonASCIIPasswordIs422Not500(t *testing.T) {
 // the 422 key was the lowercased Go identifier ("newpassword") instead
 // of the JSON name the form uses ("new_password").
 func TestChangePasswordFieldNamesAreJSONNames(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -414,7 +423,7 @@ func TestChangePasswordFieldNamesAreJSONNames(t *testing.T) {
 // TestWhitespaceNameRejected covers the trimmed-name rule at the HTTP
 // layer: "  " passed min=2 and was stored as "".
 func TestWhitespaceNameRejected(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 
 	resp, body := c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "  ", "email": "ada@example.com", "password": "password123",
@@ -430,7 +439,7 @@ func TestWhitespaceNameRejected(t *testing.T) {
 // TestPaginationOverflow covers the offset overflow: an absurd page used
 // to return page 1 because the negative OFFSET was dropped.
 func TestPaginationOverflow(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -459,7 +468,7 @@ func TestPaginationOverflow(t *testing.T) {
 // of the service test: an admin resets another user's password, and the
 // victim's existing session cookie stops working.
 func TestAdminPasswordResetRevokesSessionOverHTTP(t *testing.T) {
-	_, admin := newTestServer(t)
+	admin := newTestServer(t)
 	admin.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -495,7 +504,7 @@ func TestAdminPasswordResetRevokesSessionOverHTTP(t *testing.T) {
 // TestAdminUpdateRejectsWhitespaceName cover the admin routes, which share
 // the trimmed-name rule with registration.
 func TestAdminCreateRejectsWhitespaceName(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -512,7 +521,7 @@ func TestAdminCreateRejectsWhitespaceName(t *testing.T) {
 }
 
 func TestAdminUpdateRejectsWhitespaceName(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -535,7 +544,7 @@ func TestAdminUpdateRejectsWhitespaceName(t *testing.T) {
 // TestAdminCreateRejectsOverlongPasswordBytes covers the same byte limit
 // on the admin creation route.
 func TestAdminCreateRejectsOverlongPasswordBytes(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})
@@ -554,7 +563,7 @@ func TestAdminCreateRejectsOverlongPasswordBytes(t *testing.T) {
 // TestDeleteOtherAdminStillAllowed guards the other side of the rule: an
 // admin may still delete a different admin while a second one remains.
 func TestDeleteOtherAdminStillAllowed(t *testing.T) {
-	_, c := newTestServer(t)
+	c := newTestServer(t)
 	c.do(http.MethodPost, "/api/v1/auth/register", map[string]any{
 		"name": "Ada", "email": "ada@example.com", "password": "password123",
 	})

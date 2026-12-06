@@ -20,6 +20,12 @@ jobs:
       - name: Check Go formatting
         run: test -z "$(gofmt -l ./internal/ ./cmd/)"
       - run: go vet ./internal/... ./cmd/...
+      # Lint gate. The rules live in .golangci.yml; keep the pinned
+      # version in step with the one contributors run locally.
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
       # -race catches the data races that the in-memory rate limiter,
       # the request-scoped logger and the background session pruner can
       # produce under concurrency. It is the default Go test run here.

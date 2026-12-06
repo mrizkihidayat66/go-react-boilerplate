@@ -1,13 +1,17 @@
 package webui
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
 func TestHandlerRoutes(t *testing.T) {
-	h := Handler()
+	h, err := Handler()
+	if err != nil {
+		t.Fatalf("Handler: %v", err)
+	}
 	// The embedded dist always ships a placeholder or build output; the
 	// handler must serve it for the root and for SPA routes.
 
@@ -25,7 +29,7 @@ func TestHandlerRoutes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, tt.path, nil)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 

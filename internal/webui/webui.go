@@ -6,6 +6,7 @@ package webui
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"path"
@@ -24,10 +25,15 @@ var files embed.FS
 // refresh; paths that look like files but do not exist are a 404 (never
 // the SPA shell — serving HTML to an asset request masks breakage and
 // poisons caches).
-func Handler() http.Handler {
+//
+// It returns an error when the embedded build is missing. That cannot
+// happen in a binary built with `npm run build` (the embed directive
+// requires the directory at compile time), but startup should report the
+// condition rather than panic inside a library function.
+func Handler() (http.Handler, error) {
 	sub, err := fs.Sub(files, "dist")
 	if err != nil {
-		panic("webui: embedded dist missing: " + err.Error())
+		return nil, fmt.Errorf("webui: embedded dist missing: %w", err)
 	}
 	fileServer := http.FileServerFS(sub)
 
@@ -39,19 +45,17 @@ func Handler() http.Handler {
 
 		// Serve a real file when one exists (assets, favicon, etc.).
 		if rel != "" {
-			if f, err := sub.Open(rel); err == nil {
-				f.Close()
-				// Only files may be served; directories would expose a
-				// listing of the embed FS.
-				if stat, serr := fs.Stat(sub, rel); serr == nil && !stat.IsDir() {
-					if isHashedAsset(rel) {
-						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-					} else {
-						w.Header().Set("Cache-Control", "no-cache")
-					}
-					fileServer.ServeHTTP(w, r)
-					return
+			// Stat is enough to decide existence; the file server opens
+			// the file itself. Directories are excluded so an embed FS
+			// directory listing can never be exposed.
+			if stat, serr := fs.Stat(sub, rel); serr == nil && !stat.IsDir() {
+				if isHashedAsset(rel) {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					w.Header().Set("Cache-Control", "no-cache")
 				}
+				fileServer.ServeHTTP(w, r)
+				return
 			}
 
 			// A missing path with a file extension is a client error:
@@ -67,7 +71,7 @@ func Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		r.URL.Path = "/"
 		fileServer.ServeHTTP(w, r)
-	})
+	}), nil
 }
 
 // isHashedAsset reports whether the path points to a Vite build asset

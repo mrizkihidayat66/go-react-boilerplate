@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 
@@ -32,7 +33,11 @@ func NewValidator() *Validator {
 	// `max` counts runes, but bcrypt's limit is bytes: 40 "é" is 40 runes
 	// and 80 bytes. Password DTOs use maxbytes=72 so an over-long
 	// password is a 422 instead of failing inside bcrypt as a 500.
-	v.RegisterValidation("maxbytes", func(fl validator.FieldLevel) bool {
+	// RegisterValidation only fails for an invalid or duplicate tag name.
+	// "maxbytes" is a package constant on a freshly constructed validator,
+	// so this cannot fail; if that ever changes, NewValidator should return
+	// an error instead of ignoring it.
+	_ = v.RegisterValidation("maxbytes", func(fl validator.FieldLevel) bool {
 		return len(fl.Field().String()) <= maxPasswordBytes
 	})
 	return v
@@ -44,7 +49,8 @@ func NewValidator() *Validator {
 // names the client sent.
 func FieldErrors(err error) map[string][]string {
 	out := map[string][]string{}
-	if ve, ok := err.(validator.ValidationErrors); ok {
+	var ve validator.ValidationErrors
+	if errors.As(err, &ve) {
 		for _, fe := range ve {
 			out[fe.Field()] = append(out[fe.Field()], messageForTag(fe))
 		}
