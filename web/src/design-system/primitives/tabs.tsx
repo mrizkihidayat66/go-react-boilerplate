@@ -12,7 +12,10 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      'bg-muted text-muted-foreground inline-flex h-9 items-center justify-center rounded-lg p-1',
+      // Design-System §7.14: a horizontal row under a card's top edge,
+      // separated from the content by a divider. It scrolls rather than
+      // wrapping — a wrapped tab row is ambiguous about which panel shows.
+      'border-divider text-text-muted flex w-full items-center gap-1 overflow-x-auto border-b',
       className,
     )}
     {...props}
@@ -27,7 +30,9 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      'ring-offset-background focus-visible:ring-ring data-[state=active]:bg-background data-[state=active]:text-foreground inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:shadow-sm',
+      // Rest muted; hover text; selected accent text plus a 2px accent
+      // edge. Three signals (colour, weight, edge), never colour alone.
+      'text-text-muted hover:text-text focus-visible:outline-accent data-[state=active]:border-accent-decor data-[state=active]:text-accent-text inline-flex flex-none items-center justify-center border-b-2 border-transparent px-3 py-3 text-body font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-50',
       className,
     )}
     {...props}
@@ -42,7 +47,7 @@ const TabsContent = React.forwardRef<
   <TabsPrimitive.Content
     ref={ref}
     className={cn(
-      'ring-offset-background focus-visible:ring-ring mt-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2',
+      'focus-visible:outline-accent mt-4 focus-visible:outline-2 focus-visible:outline-offset-2',
       className,
     )}
     {...props}

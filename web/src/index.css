@@ -134,15 +134,19 @@
   --radius-pill: 999px;
 
   /* ---- Density ----------------------------------------------------
-     Retune a project's density from here. The primitives still use
-     Tailwind's own control scale; wiring them to these values is a
-     later phase, kept out so this mapping stays reviewable. */
+     Retune a project's density from here. These tokens govern the
+     primitives: Button/Input/Select read --control-height, Card reads
+     --card-padding, Table reads --table-row-height and the cell padding
+     pair, StatTile/Panel read --stat-tile-height, and the shell reads
+     the two sidebar widths. Changing a value here changes the UI; no
+     component carries a second copy of these measurements. */
   --control-height: 44px;
   --control-height-sm: 36px;
   --control-height-lg: 52px;
-  --table-row-height: 40px;
-  --card-padding: 16px;
-  --card-padding-lg: 24px;
+  --table-row-height: 44px;
+  --table-cell-padding-y: 12px;
+  --table-cell-padding-x: 16px;
+  --card-padding: 24px;
   --field-gap: 20px;
   --stat-tile-height: 104px;
   --topbar-height: 64px;

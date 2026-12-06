@@ -39,7 +39,7 @@ function StatTile({
   return (
     <div
       className={cn(
-        'bg-surface-raised border-border shadow-raised flex min-h-26 flex-col justify-between rounded-[var(--radius-card)] border p-4',
+        'bg-surface-raised border-border shadow-raised flex min-h-[var(--stat-tile-height)] flex-col justify-between rounded-[var(--radius-card)] border p-[var(--card-padding)]',
         className,
       )}
     >

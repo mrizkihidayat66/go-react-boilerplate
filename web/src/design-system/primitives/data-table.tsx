@@ -224,7 +224,7 @@ export function DataTable<T>({
                 }}
                 placeholder={filterPlaceholder}
                 aria-label="Filter rows"
-                className="h-9 max-w-xs"
+                className="h-[var(--control-height)] max-w-xs"
               />
             )
           )}

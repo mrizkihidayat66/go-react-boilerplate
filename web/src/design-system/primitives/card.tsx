@@ -5,14 +5,17 @@ import { cn } from '@/lib/utils'
 function Card({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
-      className={cn('bg-card text-card-foreground flex flex-col gap-6 rounded-xl border py-6 shadow-sm', className)}
+      className={cn(
+        'bg-card text-card-foreground flex flex-col gap-[var(--card-padding)] rounded-xl border py-[var(--card-padding)] shadow-sm',
+        className,
+      )}
       {...props}
     />
   )
 }
 
 function CardHeader({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('flex flex-col gap-1.5 px-6', className)} {...props} />
+  return <div className={cn('flex flex-col gap-1.5 px-[var(--card-padding)]', className)} {...props} />
 }
 
 function CardTitle({ className, ...props }: React.ComponentProps<'div'>) {
@@ -24,11 +27,11 @@ function CardDescription({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('px-6', className)} {...props} />
+  return <div className={cn('px-[var(--card-padding)]', className)} {...props} />
 }
 
 function CardFooter({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('flex items-center px-6', className)} {...props} />
+  return <div className={cn('flex items-center px-[var(--card-padding)]', className)} {...props} />
 }
 
 export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }

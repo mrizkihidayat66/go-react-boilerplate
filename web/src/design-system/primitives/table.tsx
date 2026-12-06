@@ -30,14 +30,28 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
 function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
   return (
     <th
-      className={cn('text-muted-foreground h-10 px-2 text-left align-middle font-medium whitespace-nowrap', className)}
+      className={cn(
+        'text-muted-foreground h-10 px-[var(--table-cell-padding-x)] text-left align-middle font-medium whitespace-nowrap',
+        className,
+      )}
       {...props}
     />
   )
 }
 
 function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
-  return <td className={cn('p-2 align-middle', className)} {...props} />
+  return (
+    <td
+      className={cn(
+        // `h-` not `min-h-`: `min-height` does not apply to a table cell,
+        // so the density token would silently do nothing. On a `<td>` the
+        // height is a floor the content can grow past.
+        'h-[var(--table-row-height)] px-[var(--table-cell-padding-x)] py-[var(--table-cell-padding-y)] align-middle',
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
 export { Table, TableHeader, TableBody, TableRow, TableHead, TableCell }
