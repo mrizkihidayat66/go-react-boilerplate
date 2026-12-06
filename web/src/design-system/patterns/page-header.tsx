@@ -3,7 +3,7 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 
 /**
- * PageHeader — Design-System.md §7.7 (shell) and §3.1 (type scale).
+ * PageHeader — Design-System.md §3.1 (type scale).
  *
  * The block every route opens with: an `h1` title, an optional muted
  * subtitle and an optional right-aligned action slot holding at most one

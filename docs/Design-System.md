@@ -46,6 +46,22 @@ These five rules settle most disagreements.
    nothing animates longer than 250 ms. All motion collapses under
    `prefers-reduced-motion: reduce`.
 
+6. **Stale data must say so.** A value older than its freshness budget
+   carries a visible age label — `stale 12m` — and the label is text, not a
+   colour. A number whose age is unknown is worse than a number that is
+   missing. The `Panel` pattern (§7.11) is the enforcement point: its
+   `stale` state always renders the word and the age, never a warning tint
+   alone.
+
+7. **Destructive is visually distinct, never merely red.** A delete, a
+   ban and a currency adjustment may share a confirmation shape, but they
+   do not share a colour-only signal. Every destructive dialog states what
+   will change, in plain language, before its confirm button can be
+   pressed. `ConfirmDialog` (§7.12) renders that sentence in a tinted
+   consequence block with an icon and a heading; for an irreversible
+   action it can also require the operator to type a phrase before the
+   button enables (§7.12).
+
 Two further rules that come up constantly:
 
 - **Classes, not inline CSS.** Styling lives in class names that read
@@ -324,29 +340,36 @@ scale is already this grid; no override is needed. No 13px, no 17px.
 ### 4.2 Density
 
 Exposed as custom properties so a project can retune density in one place
-without editing every primitive:
+without editing every primitive. **These tokens govern the components.**
+`Button`, `Input`, `Select` and `Toggle` read `--control-height`; `Card`
+reads `--card-padding`; `Table` reads `--table-row-height` and the cell
+padding pair; `StatTile` and `Panel` read `--stat-tile-height`; the shell
+reads the two sidebar widths and `--topbar-height`.
 
-| Token | Value |
-|---|---|
-| `--control-height` | 44px |
-| `--control-height-sm` | 36px |
-| `--control-height-lg` | 52px |
-| `--table-row-height` | 40px |
-| `--card-padding` | 16px |
-| `--card-padding-lg` | 24px |
-| `--field-gap` | 20px |
-| `--stat-tile-height` | 104px |
-| `--topbar-height` | 64px |
-| `--sidebar-width` | 240px |
-| `--sidebar-width-collapsed` | 72px |
-| `--content-max` | 1440px (`max-w-content`) |
-| `--grid-gutter` | 16px |
+| Token | Value | Consumed by |
+|---|---|---|
+| `--control-height` | 44px | Buttons, inputs, selects, toggles |
+| `--control-height-sm` | 36px | Small buttons and toggles |
+| `--control-height-lg` | 52px | Large buttons |
+| `--table-row-height` | 44px | Every table body row |
+| `--table-cell-padding-y` | 12px | Every table cell |
+| `--table-cell-padding-x` | 16px | Every table cell and header cell |
+| `--card-padding` | 24px | Cards, panels, table head, toolbar, pager |
+| `--field-gap` | 20px | Vertical gap between fields in a form section |
+| `--stat-tile-height` | 104px | Stat tiles and panels |
+| `--topbar-height` | 64px | Topbar and the sidebar's brand row |
+| `--sidebar-width` | 240px | Expanded sidebar |
+| `--sidebar-width-collapsed` | 72px | Icon rail |
+| `--content-max` | 1440px | `max-w-content` |
+| `--grid-gutter` | 16px | Grid gutter |
 
-44px controls are touch-safe. The primitives still use Tailwind's `h-9`
-(36px) control scale, which suits a desktop admin shell; a project that
-wants the larger touch target retunes `--control-height` and swaps the
-height utilities. Wiring the primitives to these tokens is Phase 3 work,
-deliberately kept out of the token layer so the mapping stays reviewable.
+Tabular rows are 44px rather than 40px: an operations console is scanned
+for exceptions, and a taller row is easier to track across eight columns.
+Card padding is 24px on every card **and every surface that sits at a
+card's level** — a table head, a toolbar and a pager are not a second,
+tighter surface inside the card. The 44px control height is the touch
+target; the primitives no longer keep a second copy of Tailwind's `h-9`
+scale.
 
 ### 4.3 Radius
 
@@ -375,8 +398,16 @@ Tailwind defaults: `sm` 640, `md` 768, `lg` 1024, `xl` 1280.
 |---|---|---|---|
 | `xs` | < 640px | Off-canvas drawer | 1 column |
 | `sm` | 640–767px | Off-canvas drawer | 2 columns for cards |
-| `md` | 768–1023px | Off-canvas drawer | 2 columns |
-| `lg` | ≥ 1024px | Full 240px | 3–4 columns |
+| `md` | 768–1023px | 72px icon rail | 2 columns |
+| `lg` | 1024–1279px | 72px icon rail | 3 columns |
+| `xl` | ≥ 1280px | Full 240px | 3–4 columns |
+
+**The rail is a state, not a media query the operator is stuck in.** Below
+`md` the same toggle opens the drawer; at `md` and up it collapses the
+sidebar to the rail and back. The rail starts as the default at `md`/`lg`
+and the full column at `xl`, and once the operator toggles it their choice
+wins. In rail mode every link keeps its accessible name and gains a
+tooltip on hover and focus, so no control is an unlabelled icon (§7.7).
 
 Every component is verified at **375px, 768px and 1440px**.
 
@@ -529,30 +560,38 @@ accompanied by the message itself so the error is never colour-only.
 ### 7.3 Cards
 
 - `card` — `--surface-raised`, 1px `--border`, `--radius-card`,
-  `shadow-raised`.
+  `shadow-raised`, `--card-padding` (24px).
 - `card-interactive` — hover → `shadow-raised-lg` + `translateY(-1px)`.
-- `card-hero` — `shadow-raised-lg`, larger padding.
+- `card-hero` — `shadow-raised-lg`, **the same 24px padding**. The hero
+  differs by elevation only; two paddings put two cards on one screen at
+  two insets.
 - `card-sunken` — `--surface-sunken`, no shadow.
 
-Cards never nest more than one level.
+Cards never nest more than one level. A panel, a table head, a toolbar or
+a pager that sits at a card's level uses the same 24px inset, so their
+first control lines up with the card's title.
 
 ### 7.4 Stat tiles
 
-Card elevation, `--card-padding`. `text-micro` uppercase label on top,
-`text-stat` value below, optional delta line at `text-caption` in a status
-colour. Optional 16px icon top-right in `text-text-muted`. Values use
-`tabular-nums`.
+Card elevation, `--card-padding`, `--stat-tile-height` (104px minimum).
+`text-micro` uppercase label on top, `text-stat` value below, optional
+delta line at `text-caption` in a status colour. Optional 16px icon
+top-right in `text-text-muted`. Values use `tabular-nums`.
+
+A tile with no known value shows `—` and the word `unavailable`, never
+`0`. For the full four-state treatment (loaded / stale / unavailable /
+loading), use the `Panel` pattern (§7.11).
 
 ### 7.5 Tables
 
 The most-used admin component, so the rules are strict.
 
 - Container is a card; the table sits flush inside it with no inner card.
-- **Header:** `--surface-sunken`, `text-caption` 500, sentence case, 1px
-  `--divider` bottom border.
-- **Rows:** 1px `--divider` bottom border, hover uses `--surface-hover`,
-  selected uses `--accent-subtle`.
-- **Cells:** no vertical borders.
+- **Header:** `--surface-sunken`, 40px tall, `text-caption` 500, sentence
+  case, 1px `--divider` bottom border, 16px horizontal padding.
+- **Rows:** `--table-row-height` (44px), 1px `--divider` bottom border,
+  hover uses `--surface-hover`, selected uses `--accent-subtle`.
+- **Cells:** 12px vertical / 16px horizontal padding. No vertical borders.
 - **Alignment:** text left, numbers right with `tabular-nums`, status pills
   left, actions right.
 - **Horizontal scroll:** below `md` the table scrolls inside its card.
@@ -560,6 +599,8 @@ The most-used admin component, so the rules are strict.
 - **Empty state:** replaces the body, still inside the table card, with the
   header visible so column meanings stay discoverable.
 - **Loading:** skeleton rows matching the column widths.
+- **Density:** the row height and both cell paddings come from tokens, so
+  a project retunes them in `web/src/index.css`, not in the table.
 
 ### 7.6 Status pills
 
@@ -570,12 +611,29 @@ and never wrap.
 
 ### 7.7 Shell
 
-- Sidebar 240px, `--surface-raised`, 1px `--border` right edge. Items use
-  `rounded-md`; the active item is `--accent-fill` with `--on-accent` text
-  (the starter's shell uses a filled active state rather than a tinted one —
-  both are on-palette; pick one per project and keep it).
-- Below `lg` the sidebar becomes an overlay drawer over `--overlay`.
-- Topbar is sticky, `--surface-raised`, 1px `--divider` bottom border.
+The sidebar has three states, and one toggle drives all of them:
+
+| Width | State | Width | Toggle |
+|---|---|---|---|
+| < 768px (`md`) | Off-canvas drawer over `--overlay` | 240px | Opens the drawer |
+| 768–1279px (`md`/`lg`) | Icon rail | 72px | Collapses/expands |
+| ≥ 1280px (`xl`) | Full column | 240px | Collapses/expands |
+
+- The **rail is a state the operator leaves**, not a media query they are
+  stuck in. The same button opens the drawer on a phone and toggles the
+  rail at every width above it.
+- **No icon-only control is unlabelled.** In rail mode each link keeps its
+  text in a visually hidden span (so its accessible name is intact) and
+  gains a tooltip on hover and focus. A bare icon with a `title` alone is
+  not enough.
+- The closed drawer is `inert` and `aria-hidden`, so its links cannot be
+  tabbed to. At `md` and up the sidebar is always visible and never inert.
+- Active item: `--accent-fill` with `--on-accent` text. The rail keeps the
+  same filled active state so "where you are" does not change meaning with
+  the width.
+- Topbar is `--topbar-height` (64px), sticky, `--surface-raised`, 1px
+  `--divider` bottom border. The sidebar's brand row uses the same height,
+  so the two rules meet.
 
 ### 7.8 Overlays
 
@@ -597,6 +655,183 @@ Shape mirrors the real layout exactly — same padding, row heights, columns.
 Fill `--surface-sunken` with a pulse. Skeletons are for first load only,
 never for actions and never on every filter change.
 
+### 7.11 Panels and degradation states
+
+Every data panel can render four states. This is **the component the
+application is built around** (`patterns/panel.tsx`): a read that failed
+must never be rendered as a read that returned zero.
+
+| State | Appearance |
+|---|---|
+| **Loaded** | the value, plus an optional hint |
+| **Stale** | the value plus `stale 12m` in `--status-warning`; the word and the age are text, never a colour alone |
+| **Unavailable** | `—`, one sentence of reason, and a `Retry` button |
+| **Loading** | a skeleton in the shape of the final layout — label bar, value bar, hint bar |
+
+Rules the component enforces:
+
+- **The loading skeleton matches the final layout.** A stat panel shows a
+  bar the width of the number; a table shows rows of grey cells. A bare
+  spinner that collapses into a different shape is worse than no skeleton.
+- **An unavailable panel offers no form and no empty state.** "No data" and
+  "the data could not be read" are different facts. A write under a read
+  that failed is a write against a database that did not answer, so the
+  form comes back when the read does.
+- **A missing value is `—`, never `0`.** Zero is a value; unknown is not.
+- **Unavailable is neutral, not an error dialog.** The border is dashed and
+  the fill stays the card's; the reason and the Retry control carry the
+  state. `aria-busy` marks the loading state.
+- **Retry is a real button** whose accessible name names the panel
+  ("Retry Total users"), so two panels on one page are distinguishable.
+
+### 7.12 Confirmation dialogs
+
+Every destructive action uses one shape (`patterns/confirm-dialog.tsx`):
+
+```
+┌──────────────────────────────────────────┐
+│  ⚠ Delete this record?                   │
+│                                          │
+│  What will change                        │
+│  This permanently removes the record.    │
+│  This action cannot be undone.           │
+│                                          │
+│              [ Cancel ]  [ Delete ]      │
+└──────────────────────────────────────────┘
+```
+
+Rules:
+
+- The title is the action, not "Are you sure?".
+- The body states the **consequence**, in plain language. For a
+  destructive confirm it is rendered in a tinted `--status-danger-surface`
+  block with a warning icon and a "What will change" heading — the colour
+  is one signal among three (icon, heading, sentence), never the only one.
+- The confirm button repeats the verb: "Delete record", not "Confirm".
+- The confirm button is disabled until required fields are valid.
+- `danger-fill` for irreversible actions, `primary` for reversible ones.
+- Escape cancels; a destructive confirmation deliberately ignores an
+  outside click, so a mis-click on the scrim cannot dismiss it. Focus is
+  trapped and returns to the trigger.
+- **Typed confirmation.** For an action the console cannot undo, pass
+  `confirmPhrase`: the confirm button stays disabled until the operator
+  types the phrase. Typing cannot be done without reading what the dialog
+  refers to, and it is a different act from clicking.
+
+### 7.13 Re-authentication
+
+A confirmation for an action that changes who can sign in or what a
+session can do (`patterns/reauth-dialog.tsx`). This starter has no TOTP, so
+it asks for the **current password**.
+
+- The dialog **states why it is asking**, in the operator's terms.
+- It **never says "session expired"**. The session is fine; the action is
+  the thing that needs a second proof. Saying the session expired sends the
+  operator looking for a problem that does not exist.
+- The confirm button repeats the verb ("Change email"), stays disabled
+  while the field is empty, and reports a rejected password inline with an
+  icon and a sentence.
+- The password field has a show/hide toggle whose `aria-label` changes
+  state, and `autocomplete="current-password"`.
+
+### 7.14 Tabs
+
+A horizontal row under a card's top edge, separated from the content by a
+1px `--divider`. Each tab is 12px vertical padding, `text-body` at 600
+weight, `--text-muted` at rest.
+
+| State | Visual |
+|---|---|
+| Rest | `--text-muted`, transparent bottom border |
+| Hover | `--text` |
+| Selected | `--accent-text`, 2px `--accent` bottom border |
+| Focus-visible | 2px accent outline at −2px inset |
+
+The row scrolls horizontally when it overflows; tabs never wrap onto a
+second line, because a wrapped tab row is ambiguous about which panel is
+showing. Arrow keys move between tabs, only the selected tab is in the tab
+order, the panel is referenced by `aria-controls`, and the selected tab
+carries `aria-selected="true"` — all supplied by the Radix primitive.
+
+### 7.15 Toolbar, filter bar and pane bar
+
+These are screen-local layouts, not data components. They never filter,
+sort or fetch; the table or page they sit in owns the query.
+
+**`Toolbar` (`patterns/toolbar.tsx`).** One row of equal-height controls
+with the actions at the end.
+
+- The row **shrinks instead of wrapping**: every field takes a small flex
+  base and gives up width before the row breaks. A 12-column grid inside a
+  card gave a numeric field less width than its own value and pushed the
+  actions onto a line of their own.
+- Below **576px** it is a two-column grid: the search field, a wide select
+  and the actions span both columns; a default field takes one.
+- `ToolbarField` has three bases — default, `wide` (a select with long
+  option labels) and `search` (free text, grows fastest).
+- The `DataTable` pattern's `toolbar` slot is its intended home.
+
+**`PaneBar` (`patterns/pane-bar.tsx`).** The scope line above or below a
+table: where you are, how many there are, and one switch. A `top` bar
+closes with a rule under it; a `bottom` bar opens with a rule above it.
+It wraps rather than clipping, so the count and the switch stay reachable
+on a phone.
+
+### 7.16 Notice and Alert — one pattern, not two
+
+The reference system has a `Notice` banner with warning, danger and info
+tones. **This starter uses `Alert` for it and does not add a second
+component.** The justification:
+
+- `Alert` already has the anatomy a notice needs: a tone variant
+  (`default` / `success` / `warning` / `info` / `destructive`), a title, a
+  body, an icon slot and `role="alert"`.
+- A second component with the same anatomy under a different name is a
+  near-duplicate: the two drift the first time one is restyled, and a
+  reader has to learn which one to reach for.
+- The distinction that matters is **notice vs toast**, not notice vs
+  alert. A notice is a block in the flow and stays until the condition
+  changes; a toast reports a request and auto-dismisses. Use `Alert` for
+  the former, `sonner` for the latter.
+- A notice that reports a **state** has no dismiss control, because there
+  is nothing to dismiss; a notice that reports an **outcome** may have one.
+  If that need appears, extend `Alert` rather than forking it.
+
+### 7.17 Composed primitives
+
+These compose the primitives for a job that repeats; each has a narrow,
+fixed contract and none fetches data.
+
+| Pattern | File | Contract |
+|---|---|---|
+| `FormSection` | `patterns/form-section.tsx` | A titled group inside a form: top divider, 3px accent edge on the title, `--field-gap` between fields. No card, no padding of its own. |
+| `HelpTooltip` | `patterns/help-tooltip.tsx` | A focusable `?` beside a card title. Hover or keyboard focus reveals the sentence; never inline text truncated with an ellipsis. The accessible name is the explanation (or an explicit `label`). |
+| `FileField` | `patterns/file-field.tsx` | Empty, chosen, error and disabled states. The native input is visually hidden; a real button opens the picker; the chosen name and size render beside it; a clear control appears only when a file is chosen. `maxBytes` refuses an oversized file before the request is sent. |
+| `Panel` | `patterns/panel.tsx` | The four degradation states (§7.11). |
+| `Toolbar`, `ToolbarField` | `patterns/toolbar.tsx` | The filter bar (§7.15). |
+| `PaneBar` | `patterns/pane-bar.tsx` | The scope line above or below a table (§7.15). |
+| `ReauthDialog` | `patterns/reauth-dialog.tsx` | The current-password confirmation (§7.13). |
+| `Chart` | `patterns/chart.tsx` | One series, inline SVG (§7.18). |
+
+### 7.18 Charts
+
+One series at a time. Bars for counts over time; a line only when a trend
+over **more than 14 points** matters. No gridlines beyond a single
+baseline, and **the value appears as text above the bar**, because the
+chart is read at a glance and a bar without numbers is a guess.
+
+- The chart is dependency-free inline SVG. A charting library would spend
+  a large share of the entry chunk's 650 kB ceiling on features this
+  console does not use.
+- Bars use `--chart-1`; the line uses the same token. A second series is a
+  design change, not a prop.
+- The visible chart is `aria-hidden` and the same data is rendered in a
+  visually hidden table, so a screen reader gets the numbers rather than a
+  shape. Colour is never the only signal.
+- On a phone the bar values are hidden (the labels crowd at 375px); the
+  shape still carries the comparison and the hidden table carries the
+  numbers.
+
 ---
 
 ## 8. Accessibility
@@ -609,7 +844,9 @@ never for actions and never on every filter change.
   `:focus-visible`. Never `outline: none` without a replacement.
 - **Targets:** minimum 44×44px for touch, including icon-only buttons.
 - **Never colour alone:** status always has a label; errors carry text;
-  required fields carry an asterisk and a screen-reader string.
+  required fields announce the requirement through `aria-required` (a
+  literal asterisk in the label would join the accessible name and break
+  exact label lookups).
 - **Keyboard:** every interaction is keyboard-operable; modals and the
   drawer trap focus and restore it; dropdowns close on Escape.
 - **Announcements:** toasts use `role="status"` (success) and
@@ -642,7 +879,107 @@ way; adding a test id to make a test pass is not an option.
 
 ---
 
-## 10. Anti-patterns
+## 10. Icons
+
+**Icons are `lucide-react` components, never a webfont.** A font for a
+small fixed set would add a vendored binary, a subset step and a flash of
+unstyled icons; a React icon is one import, paints in `currentColor` and
+costs nothing on a page that does not use it. The CSP forbids a third-party
+origin, and lucide is bundled by Vite like any other module.
+
+**Sizes.** 16px inline and inside buttons (`size-4`), 18px in navigation
+(`size-[18px]`), 20px in stat tiles and empty states (`size-5`). The
+icon-only button is still a 44px target (§4.2); the glyph is smaller than
+the hit area.
+
+**An icon is never the only label.** It always sits beside a word or, in a
+control with no room, carries an `aria-label` and a tooltip. In the icon
+rail (§7.7) each link keeps its text in a visually hidden span and gains a
+tooltip on hover and focus.
+
+**Stroke.** lucide's default — 2 at a 24-unit viewBox, round caps and
+joins — and the paint comes from CSS (`currentColor`), never a hard-coded
+`stroke` attribute.
+
+**Vocabulary.** Fixed so the same idea looks the same everywhere:
+
+| Concept | Icon (`lucide-react`) |
+|---|---|
+| Dashboard | `LayoutDashboard` |
+| Player / user | `User` |
+| Users | `Users` |
+| Ban | `Ban` |
+| Currency | `Coins` |
+| Inventory | `Package` |
+| Story | `BookOpen` |
+| Mission | `Target` |
+| Battlepass | `Ticket` |
+| Event | `CalendarDays` |
+| Present | `Gift` |
+| Audit | `History` |
+| Access key | `KeyRound` |
+| Settings | `Settings` |
+| Stale / warning | `TriangleAlert` |
+| Unavailable | `Unplug` |
+| Admin | `ShieldCheck` |
+| Components | `Palette` |
+| Patterns | `Puzzle` |
+| Refresh | `RefreshCw` |
+| Search | `Search` |
+| Upload | `Upload` |
+| Close | `X` |
+
+**Imagery:** none. This is an operations console; there are no product
+images and no illustrations. An operations tool that decorates is an
+operations tool that hides data.
+
+---
+
+## 11. Content and microcopy
+
+- **Sentence case everywhere** except eyebrow labels (`text-micro`).
+- **Verbs on buttons, nouns on labels.** "Delete user", not "Delete";
+  "Email", not "Input your email".
+- **Name the thing, not the mechanism.** "The user is signed out", not
+  "The session token was invalidated".
+- **Errors say what to do.** "That password is not correct. Check it and
+  try again." — not "Invalid input".
+- **Never blame the user.** "No user matches that email" — not "You typed
+  the wrong email".
+- **Stale data is stated, not implied.** "stale 12m" — never a colour
+  alone.
+- **Unavailable is a fact, not a failure of the reader.** "The billing
+  service did not answer within 5 seconds." — not "Something went wrong".
+- **Numbers are formatted for reading.** `1,284` · `3 Nov 2026, 19:18`.
+  Raw integers appear only in monospace identifier fields.
+- **Loading keeps the verb.** "Saving…", "Deleting…", not "Loading…".
+- **Never "session expired" when the session is fine.** A re-authentication
+  dialog (§7.13) says why it is asking; it does not invent an expiry.
+
+---
+
+## 12. Definition of done for any component
+
+- [ ] Every state exists: rest, hover, active, focus-visible, disabled,
+      loading, error, empty — and for a data panel, stale and unavailable.
+- [ ] Both themes, verified visually.
+- [ ] 375, 768 and 1440px, verified visually.
+- [ ] Keyboard reachable, focus visible, Escape closes the layer.
+- [ ] Contrast measured, not eyeballed (WCAG 2.1, against the real
+      background in both themes).
+- [ ] No orphan classes: `npm run build && npm run check:utilities` passes.
+      Every utility the component uses emits CSS, and every `var(--x)` it
+      references is defined.
+- [ ] No colour-only signal: status has a word, an error has a sentence,
+      stale has an age, destructive has an icon and a consequence.
+- [ ] Motion collapses under `prefers-reduced-motion: reduce`; the loading
+      state is still communicated when it does.
+- [ ] Copy follows §11.
+- [ ] Zero `data-testid`; the E2E test selects by role, label or text.
+
+---
+
+## 13. Anti-patterns
 
 Rejected deliberately; do not reintroduce them.
 

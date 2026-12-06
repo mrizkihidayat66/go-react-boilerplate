@@ -25,7 +25,7 @@ function PaginationLink({
     <Button
       variant={isActive ? 'default' : 'outline'}
       size="icon"
-      className={cn('size-9', className)}
+      className={cn('size-[var(--control-height)]', className)}
       aria-current={isActive ? 'page' : undefined}
       {...props}
     />
@@ -52,7 +52,7 @@ function PaginationNext({ className, ...props }: React.ComponentProps<'button'>)
 
 function PaginationEllipsis({ className, ...props }: React.ComponentProps<'span'>) {
   return (
-    <span aria-hidden className={cn('flex size-9 items-center justify-center', className)} {...props}>
+    <span aria-hidden className={cn('flex size-[var(--control-height)] items-center justify-center', className)} {...props}>
       <MoreHorizontal className="size-4" />
     </span>
   )

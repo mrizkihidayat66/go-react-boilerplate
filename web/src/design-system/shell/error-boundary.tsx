@@ -40,7 +40,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={() => window.location.assign('/')}
-              className="bg-primary text-primary-foreground inline-flex h-9 items-center justify-center rounded-md px-4 text-sm font-medium"
+              className="bg-primary text-primary-foreground inline-flex h-[var(--control-height)] items-center justify-center rounded-md px-4 text-sm font-medium"
             >
               Back to dashboard
             </button>

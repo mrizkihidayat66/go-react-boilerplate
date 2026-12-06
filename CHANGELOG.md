@@ -6,6 +6,37 @@ the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Density tokens now govern the primitives.** Table rows are 44px with
+  12/16px cell padding, cards pad 24px, and controls are 44px — all read
+  from the density block in `web/src/index.css`, so retuning density is
+  one edit. The deferred "wire the primitives" note in
+  `docs/Design-System.md` is gone.
+- **Two design principles**: stale data must say so (text, never a colour
+  alone) and destructive actions are visually distinct, not merely red.
+- **New patterns**: `Panel` (loaded / stale / unavailable / loading),
+  `Toolbar` + `ToolbarField` (the filter bar), `FormSection`,
+  `HelpTooltip`, `FileField`, `PaneBar`, `ReauthDialog` (current
+  password), and a dependency-free `Chart` (inline SVG).
+- **`ConfirmDialog`** states what will change in a tinted consequence
+  block and can require a typed phrase before the confirm button enables.
+- **The sidebar has three states**: off-canvas drawer below 768px, a 72px
+  icon rail at 768–1279px, and the full 240px column at 1280px and up.
+  The rail is a toggle the operator leaves, and every link keeps its
+  accessible name plus a tooltip.
+- **Documentation**: icons (a fixed lucide vocabulary), content and
+  microcopy rules, a definition-of-done checklist, and sections for
+  tabs, panels, confirmation, re-authentication and charts.
+- `e2e/design-system-refinements.spec.ts` covers the interactive
+  patterns (8 specs; 57 total).
+
+### Changed
+
+- `Alert` is the notice pattern; no second `Notice` component was added.
+  A notice is a block in the flow, a toast reports a request — that is
+  the distinction the system keeps.
+
 ## [0.1.0] — 2026-11-21
 
 First release. The starter, the design system, and the fixes from a
